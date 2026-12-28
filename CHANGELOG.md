@@ -8,4 +8,4 @@
 - Added immutable in-game save snapshots, manual recovery, two-head resolution and optional iCloud Drive folder replication.
 - Added native, Blood, property and worker tests plus benchmarks and a macOS CI job.
 
-Private preview only. See docs/KNOWN_ISSUES.md before use.
+Source preview only. See docs/KNOWN_ISSUES.md before use.

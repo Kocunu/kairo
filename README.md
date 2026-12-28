@@ -1,6 +1,6 @@
 # Kairo
 
-**0.1.0-alpha.1 · Build 1** — Private macOS engineering preview for Apple Silicon.
+**0.1.0-alpha.1 · Build 1** — macOS engineering preview for Apple Silicon.
 Kairo is a German-language local game library built with Blood UI, Metal and Blood SQLite.
 There is no Kairo login, telemetry or backend. No games, BIOS, keys or saves are supplied.
 
