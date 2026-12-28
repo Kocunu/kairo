@@ -15,7 +15,8 @@ SIZES = (100, 1000, 10000)
 
 
 def worker(folder, expected):
-    env = dict(os.environ, KAIRO_TEST_ROOT=str(folder))
+    env = {k:v for k,v in os.environ.items() if not k.startswith('KAIRO_')}
+    env['KAIRO_TEST_ROOT'] = str(folder)
     started = time.monotonic_ns()
     rows = sp.check_output([APP, '--worker', 'load', '', ''], env=env, timeout=60)
     duration = (time.monotonic_ns()-started)/1e6
@@ -25,7 +26,7 @@ def worker(folder, expected):
     return duration
 
 
-def library(folder):
+def library(folder, present=False):
     worker(folder, 0)
     with sqlite3.connect(folder/'library.sqlite') as db:
         last = 0
@@ -34,10 +35,18 @@ def library(folder):
                            ((f'{i:064x}', f'Sample {i}', str(folder/f'{i}.3ds'), '', f'{i:016x}')
                             for i in range(last, n)))
             db.commit()
+            if present:
+                for i in range(last, n):
+                    (folder/f'{i}.3ds').touch()
             worker(folder, n)
             times = [worker(folder, n) for _ in range(5)]
             print(f'worker {n} median {median(times):.2f} ms, range {min(times):.2f}-{max(times):.2f}')
             last = n
+
+
+def local(folder):
+    print('Synthetic empty local files • with storage inspection')
+    library(folder, present=True)
 
 
 def search(folder):
@@ -46,7 +55,7 @@ def search(folder):
     shutil.copytree(ROOT/'native', folder/'native')
     src = folder/'src'
     src.mkdir()
-    for name in ('model.blood','ui.blood'):
+    for name in ('model.blood','views.blood','ui.blood'):
         shutil.copy(ROOT/'src'/name, src)
     with (src/'ui.blood').open('a') as f:
         f.write((ROOT/'tests/search.blood').read_text())
@@ -57,7 +66,7 @@ def search(folder):
 
 
 def native(folder):
-    sp.run(['clang','-O3','-fobjc-arc','-framework','AppKit','-framework','ImageIO',
+    sp.run(['clang','-O3','-fobjc-arc','-framework','AppKit','-framework','ImageIO','-framework','Security',
             *sorted((ROOT/'native').glob('*.m')), ROOT/'tests/perf.m','-o',folder/'perf'],check=True)
     runs = sp.check_output([folder/'perf'], timeout=60).splitlines()[1:]
     for name, samples in zip(('scan','sync','thumbnails'), zip(*(map(float,row.split()) for row in runs))):
@@ -66,9 +75,14 @@ def native(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--only', choices=('library','search','native'))
+    parser.add_argument('--only', choices=('library','local','search','native'))
+    parser.add_argument('--app', type=Path, help='Worker executable for --only local or --only library')
     args = parser.parse_args()
-    for case in (library, search, native):
+    if args.app:
+        if args.only not in ('local', 'library'):
+            parser.error('--app requires --only local or --only library')
+        APP = args.app.resolve(strict=True)
+    for case in ((local,) if args.only=='local' else (library, search, native)):
         if not args.only or args.only == case.__name__:
             with TemporaryDirectory(prefix='Kairo-Test-') as tmp:
                 case(Path(tmp))

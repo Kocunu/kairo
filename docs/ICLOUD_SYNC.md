@@ -138,7 +138,7 @@ On a session the launch path prepares game-specific mod and texture state after 
     build/storage
     python3 tests/storage_session.py
 
-The second command suite uses a temporary test executable implementing the SORA argument and start-marker contract. It requires its own test root, opens only a synthetic hashed NCCH header in that root, checks pre-launch restore and writes a sentinel slot. It does not emulate gameplay. Separate tests terminate the worker, simulate an emulator error, replay an interrupted local journal and deny write permission after an atomic directory swap. Another opt-in regression, python3 tests/storage_disk.py, fills an isolated 24 MiB temporary HFS+ image at the pending archive path. On the development Mac, ENOSPC left both working save and preceding archive unchanged, and retry after detaching the image succeeded.
+The second command suite uses a temporary test executable implementing the SORA argument and start-marker contract. It requires its own test root, opens only a synthetic hashed NCCH header in that root, checks pre-launch restore and writes a sentinel slot. It does not emulate gameplay. Separate tests terminate the worker, simulate an emulator error, replay an interrupted local journal, block a truncated pending archive and deny write permission after an atomic directory swap. Another opt-in regression, python3 tests/storage_disk.py, fills an isolated 24 MiB temporary HFS+ image at the pending archive path. On the development Mac, ENOSPC left both working save and preceding archive unchanged, and retry after detaching the image succeeded.
 
 Live tests require an active iCloud provider and retain separate Kairo-Test UUID folders. Run only on a test account or with permission.
 

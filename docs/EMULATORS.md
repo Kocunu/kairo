@@ -30,7 +30,7 @@ differ from the other targets in that source tree.
 
 The local SORA worktree `~/fun/sora-kairo` on `feat/kairo-launch`
 contains the necessary changes. The stock installation remains separate.
-The local commit is also preserved as the patch adapters/sora-kairo.patch.
+Two patches reproduce the isolated game session and per-launch texture override.
 No SORA executable is included. To reproduce it from a stock checkout,
 run these commands from the Kairo project root with a clean target directory.
 
@@ -39,7 +39,14 @@ git clone https://github.com/Kocunu/sora.git ~/fun/sora-kairo
 git -C ~/fun/sora-kairo switch -c feat/kairo-launch b2fd66e3ddc244f4d52cb3b2ef6aafc2fd6f4cf1
 git -C ~/fun/sora-kairo submodule update --init --recursive
 git -C ~/fun/sora-kairo am "$PWD/adapters/sora-kairo.patch"
+git -C ~/fun/sora-kairo am "$PWD/adapters/sora-textures.patch"
 ```
+
+For a clean, separate Phase 0 worktree at the launch commit, apply only
+the second patch and rebuild. Never apply either patch twice. Rebuild
+outside the stock installation. The launch-only bundle and the newer
+bundle share an identifier and version, so checking that string alone
+cannot establish texture support. Verify the patch or the SORA log.
 
 With Xcode, Homebrew OpenSSL 4, CMake, Ninja, Python 3 and the
 recursive source dependencies available, build in that worktree.
@@ -100,7 +107,7 @@ and modifications may share one title ID.
 
 ## Local verification
 
-The isolated SORA commit is `d5537e91fec9ae01c184577be4f6df9a182fe50f`.
+The original isolated launch commit is `d5537e91fec9ae01c184577be4f6df9a182fe50f`.
 The arm64 bundle passed strict deep signature verification. Launching
 an authorized cartridge in a new test directory produced the engine
 marker. A targeted NSRunningApplication terminate request reached normal
@@ -110,3 +117,62 @@ Malformed paths returned 64 and an externally held session lock returned
 75. Four local cartridges yielded three distinct title IDs and four
 decodable original icons. The synthetic parser test covers truncation,
 raw NCCH, NCSD, RGB565 decoding and preservation of existing artwork.
+
+### Phase 1 SORA validation
+
+The tested second commit was `66e52ae58dab0a0ae9cf42877fce7a9a99b8df8f`.
+Kairo first checks a configured executable. With no saved selection it
+looks in `~/Applications/SORA Kairo.app`, `/Applications/SORA Kairo.app`
+and `~/fun/sora-kairo/build/bundle/SORA.app`. Use **Emulatoren** to
+select a different dedicated build. Kairo validates the bundle ID and
+executable and reads the version from the bundle.
+
+In a fresh test root, Kairo's worker imported an authorized unpacked
+16,426-image texture pack, activated it and launched the corresponding
+3DS cartridge. SORA reported custom textures enabled. An orderly quit
+produced exit code 0 and nine seconds recorded in the local library.
+A separate pair of native Metal sessions with the pack enabled and
+disabled verified a visible change on the title screen. See the
+[texture test and format limitations](MODS.md). No personal saves were
+copied into this test. Some texture lookups still had no replacement.
+
+## mGBA, custom profiles and standalone apps
+
+Importing a local `.gba` associates it with Game Boy Advance. The default
+adapter locates mGBA.app under `/Applications` or `~/Applications`.
+A verified local copy of the ROM runs as `Game.gba` in the game's session
+directory. Kairo passes five individual arguments to the bundle executable.
+
+```text
+-C
+savegamePath={root}
+-C
+savestatePath={root}
+{rom}
+```
+
+Verified locally with mGBA 0.10.5, a fresh Kairo test root and an isolated
+home directory. A real 16 MiB cartridge imported and launched through
+the worker. Its staged SHA-256 matched the input. The mGBA child held the
+session's Game.sav open and created a 131,072-byte save file. A targeted
+quit of that child produced a successful session and eight seconds in
+SQLite. The original cartridge hash was unchanged. This test establishes
+the file location and process lifecycle. It did not test a completed
+in-game save or savestate restoration.
+
+Choose **Profil** on a game's detail page to configure another local
+executable. Use one argument per line. Include `{rom}` and, when supported
+by the emulator, point save paths at `{root}`. The worker passes arguments
+directly without a shell. The vertical bar is reserved as a field
+separator. Custom profiles are local to the platform, with the selected
+profile stored per game. Each custom profile receives its own working
+directory under `Sessions/<game-id>/Profiles/<profile-id>`.
+
+Use **Emulatoren → Mac-App hinzufügen** for standalone apps. Updating
+an app's executable changes its content identity and requires reimport.
+Only use trusted local apps that remain alive throughout the session.
+The non-SORA adapters time their direct child from launch until normal
+exit. A launcher that delegates to another process can produce inaccurate
+times. Only dedicated SORA sessions support Kairo's automatic save
+versioning, cloud reconciliation and managed texture installation. Other
+profiles manage their own game data. Switching profiles does not migrate it.

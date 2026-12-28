@@ -32,6 +32,16 @@ int main(int argc, char **argv) {
         NSFileManager *fm=NSFileManager.defaultManager;
         NSString *root=[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         assert([fm createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:nil]);
+        // The optional fixture is a closed local SQLite snapshot and art cache
+        // made by frames.py. Never point Kairo at the original library.
+        NSString *fixture=NSProcessInfo.processInfo.environment[@"KAIRO_BENCH_FIXTURE"];
+        if (fixture) {
+            for (NSString *part in @[@"library.sqlite",@"Catalog"]) {
+                NSString *source=[fixture stringByAppendingPathComponent:part];
+                if ([fm fileExistsAtPath:source])
+                    assert([fm copyItemAtPath:source toPath:[root stringByAppendingPathComponent:part] error:nil]);
+            }
+        }
         for (int i=0; i<6; i++) {
             NSTask *task=[NSTask new];
             task.executableURL=[NSURL fileURLWithPath:@(argv[1])];
