@@ -17,7 +17,7 @@ keys, provider notifications and coordination that ordinary file APIs lack.
   if needed and polls fresh URL values for up to 45 seconds. A downloaded
   but stale version is insufficient. Individual OS calls can take longer.
   [NSMetadataQuery](https://developer.apple.com/documentation/foundation/nsmetadataubiquitousitempercentdownloadedkey)
-  can provide percentage data where available. The adapter only reports stages.
+  can provide percentage data where available. Phase 1 reports measured percentages when available, otherwise stages.
 - KStage accepts a matching SHA-256 cache entry offline. This is safe for
   content-addressed immutable files. A cache hit says nothing about newer saves.
   On miss the adapter coordinates source and destination, hashes the temporary
@@ -117,3 +117,32 @@ unzip -p build/Kairo-Test-homebrew/pong-3ds.zip pong-3ds/pong-3ds.3dsx >build/Ka
 clang -fobjc-arc -I native native/cloud.m tests/homebrew.m -framework Foundation -o build/transport
 build/transport
 ```
+
+## Phase 1 • Game files and storage
+
+Selecting a folder enables ordinary save reconciliation. Copying a game is a separate, explicit action per cartridge. Existing personal games and the stock SORA folders are never migrated in bulk. In the shared folder each game has:
+
+- Games/<sha256>/Game/cartridge.3ds or cartridge.cci, containing the verified immutable bytes.
+- Manifests/<sha256>.json, a schema-1 descriptor with sha256, ext, tid and title. Publication follows ROM verification. Discovery reads small descriptors, derives paths from a strict digest and extension whitelist and leaves ROMs unhydrated. Titles remain the first published names. Renaming a local title does not rewrite a remote descriptor.
+- Games/<sha256>/Saves with separate archived versions as documented above.
+
+The local library retains its own SQLite database. Discovering the same ID twice leaves existing paths and edits intact. Play verifies the cartridge hash and title ID before launching from the local cache. An available cache or retained offline copy can be used without access to the source. When only a placeholder exists, KFetch requests hydration. KProgress reports phases, the provider's [download percentage](https://developer.apple.com/documentation/foundation/nsmetadataubiquitousitempercentdownloadedkey) if present, and measured hash progress on large files. No interpolation or timers are used as evidence of completion. The provider may temporarily still report download activity after bytes are readable.
+
+The optional limit in MiB applies to admission of new game cache files. Zero disables it. It does not silently purge older entries. An existing pinned copy under Application Support/Pinned can rebuild a purged cache even when a lower limit was subsequently configured. The storage total includes both game caches and retained copies, so logical bytes can exceed physical APFS usage. The separate backup count covers Versions. It excludes working directories, exports and previous directory swaps retained under Sessions. Free-space requests reject pinned games, links, unexpected paths, mismatched data and an unverified or sole original. They only unlink a validated cache copy after checking an independent original. Clearing a pin first verifies the cache. Neither operation evicts a provider file or touches a save. Commands run under the session lock. A trusted local directory hierarchy remains essential.
+
+On a session the launch path prepares game-specific mod and texture state after reconciling versions. The local publication journal records the intended filename before creating an immutable version and only recovers a matching digest. A review marker is set before any directory swap. A failed post-swap merge keeps that marker and blocks automatic play until an explicit restore succeeds. The previous working directory remains intact. Export writes an exclusive, verified KSA1 archive to Exports/<game-id>/<version-id>.sav and reveals it. These are in-game saves only. SORA version and device are displayed per archive, and a live status suffix may change after the list is drawn.
+
+### Regression and evidence
+
+    clang -fobjc-arc -Wall -Wextra -Werror -I native native/{archive,cloud,rom,storage}.m tests/storage.m -framework AppKit -o build/storage
+    build/storage
+    python3 tests/storage_session.py
+
+The second command suite uses a temporary test executable implementing the SORA argument and start-marker contract. It requires its own test root, opens only a synthetic hashed NCCH header in that root, checks pre-launch restore and writes a sentinel slot. It does not emulate gameplay. Separate tests terminate the worker, simulate an emulator error, replay an interrupted local journal and deny write permission after an atomic directory swap. Another opt-in regression, python3 tests/storage_disk.py, fills an isolated 24 MiB temporary HFS+ image at the pending archive path. On the development Mac, ENOSPC left both working save and preceding archive unchanged, and retry after detaching the image succeeded.
+
+Live tests require an active iCloud provider and retain separate Kairo-Test UUID folders. Run only on a test account or with permission.
+
+    build/storage --icloud
+    python3 tests/storage_session.py --icloud StorageSession.test_cloud_only_launch
+
+The first verified upload, eviction, download, cache limits, pinning and offline recovery of a synthetic 2 MiB file. The second exercised the integrated worker using two isolated local libraries. The OS reported upload acknowledgement followed by “Nur in iCloud” for the game. Discovery, download, verified staging, restoration, separate test-process execution, changed-save publication with upload acknowledgement, replica verification and rollback passed in 12.567 seconds in a repeat with acknowledgement verified specifically for the changed archive. This does not establish hardware-to-hardware synchronization, real SORA gameplay from cloud, or Windows support.
