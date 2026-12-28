@@ -42,6 +42,9 @@ NSString *KProfile(NSArray<NSString *> *parts) {
     }
     NSTask *task=[NSTask new]; task.executableURL=[NSURL fileURLWithPath:exe];
     task.currentDirectoryURL=[NSURL fileURLWithPath:root];
+    NSMutableDictionary *environment=[NSProcessInfo.processInfo.environment mutableCopy];
+    for (NSString *key in environment.allKeys) if ([key hasPrefix:@"KAIRO_"]) [environment removeObjectForKey:key];
+    task.environment=environment;
     task.arguments=args; task.standardOutput=NSFileHandle.fileHandleWithNullDevice;
     task.standardError=NSFileHandle.fileHandleWithNullDevice;
     double start=NSProcessInfo.processInfo.systemUptime;

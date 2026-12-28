@@ -120,6 +120,12 @@ pub fn profile_action(kind: str,g: Record,value: str) -> str needs { Mac,sql.Db 
 pub fn external_session(root: str,g: Record,profile: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
     let dir = "$root/Sessions/${g.id}"
     if profile.is_empty() || host("lock\t$dir")!="1" { return "Profil fehlt oder Spiel läuft bereits" }
+    let chosen=setting("profile-${g.id}")?
+    if !chosen.is_empty() {
+        if chosen.contains("/") || chosen.contains("..") { return "Ungültige Profil-ID" }
+        dir="$root/Sessions/${g.id}/Profiles/$chosen"
+        if host("mkdir\t$dir")!="1" { return "Profilordner nicht verfügbar" }
+    }
     let rom = "$dir/Game.${host("ext\t${g.path}")}"
     if g.tid!="app" {
         let err = host("stage\t${g.path}\t$rom\t${g.id}")
