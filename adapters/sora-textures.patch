@@ -1,0 +1,22 @@
+From 66e52ae58dab0a0ae9cf42877fce7a9a99b8df8f Mon Sep 17 00:00:00 2001
+From: Kocunu <Kocunu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:05:07 +0100
+Subject: [PATCH] feat(mac): allow per-session custom texture activation
+
+---
+ src/azahar_fuji_mac/FujiBridge.mm | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/azahar_fuji_mac/FujiBridge.mm b/src/azahar_fuji_mac/FujiBridge.mm
+index fb2950e..957c88d 100644
+--- a/src/azahar_fuji_mac/FujiBridge.mm
++++ b/src/azahar_fuji_mac/FujiBridge.mm
+@@ -2685,2 +2685,5 @@ - (BOOL)startGameAtPath:(NSString*)path
+         launch_program_id != 0 ? LoadPerGameOverridesFromDefaults(launch_program_id) : nil;
++    if (launch_overrides && [NSProcessInfo.processInfo.environment[@"KAIRO_TEXTURES"] isEqualToString:@"1"]) {
++        launch_overrides.useCustomTextures = @YES;
++    }
+     if (launch_overrides && !launch_overrides.hasAnyOverride) {
+-- 
+2.54.0 (Apple Git-157)
+

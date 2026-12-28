@@ -1,0 +1,400 @@
+namespace kairo
+priv fn local_date(date: str) -> str {
+    if date.len()<10 || !date.is_char_boundary(4) || !date.is_char_boundary(5) || !date.is_char_boundary(7) || !date.is_char_boundary(8) || !date.is_char_boundary(10) { return date.clone() }
+    "${date[8..10]}.${date[5..7]}.${date[0..4]}${date[10..date.len()]}"
+}
+
+
+priv fn icon_button(mut v: ui.View<Event>,p: Palette,icon: str,name: str,move ev: Event) {
+    v.row(name,ui.Box { w:.Fixed(36.0),h:.Fixed(36.0),align:.Center,justify:.Center,style:v.style(ui.Style {
+        bg:.Some(p.surface),hover_bg:.Some(p.hover),pressed_bg:.Some(p.hair),radius:18.0
+    }) }) { mut v => symbol(mut v,icon,16.0,p.ink) }
+    v.on_click(move ev)
+    v.describe_click_label(name)
+}
+
+priv fn picture(s: State,mut v: ui.View<Event>,p: Palette,key: str,w: f32,h: f32,title: str) {
+    let st=fill(mut v,p.surface,14.0)
+    for c in s.covers {
+        if c.key==key {
+            v.image_styled(key,ui.Size { w,h },c.image,st)
+            v.describe_image(title)
+            return
+        }
+    }
+    v.col("fallback$key",ui.Box { w:.Fixed(w),h:.Fixed(h),align:.Center,justify:.Center,style:st }) { mut v =>
+        symbol(mut v,"gamecontroller",34.0,p.dim)
+    }
+}
+
+priv fn game_actions(s: State,mut v: ui.View<Event>,g: Game) {
+    let p=Palette { surface:rgb(0xFFFFFF).with_alpha(0.18),hover:rgb(0xFFFFFF).with_alpha(0.30),ink:rgb(0xffffff),..palette(true) }
+    v.row("actions",ui.Box { gap:10.0,align:.Center }) { mut v =>
+        if s.busy {
+            v.text_box("pending",s.status,.Fill,.Fixed(44.0),font(mut v,14.0,p.ink,true))
+        } else {
+            v.row("play",ui.Box { w:.Fixed(134.0),h:.Fixed(43.0),gap:7.0,align:.Center,justify:.Center,style:v.style(ui.Style {
+                bg:.Some(rgb(0xffffff)),hover_bg:.Some(rgb(0xe4e9f4)),pressed_bg:.Some(rgb(0xced4dc)),radius:22.0
+            }) }) { mut v =>
+                symbol(mut v,"play.fill",14.0,rgb(0x111217))
+                v.text("label","Spielen",font(mut v,15.0,rgb(0x111217),true))
+            }
+            v.on_click(.Task("play",g.id.clone(),""))
+            v.describe_click_label("Spielen")
+            icon_button(mut v,p,if g.favorite { "heart.fill" } else { "heart" },"Favorit",.Task("favorite",g.id.clone(),""))
+            if s.selected.is_empty() { icon_button(mut v,p,"info.circle","Details",.Open(g.id.clone())) }
+            icon_button(mut v,p,"ellipsis","Mehr",.Menu(g.id.clone()))
+        }
+    }
+}
+
+priv fn hero(s: State,mut v: ui.View<Event>,g: Game,width: f32) {
+    let height=(width/3.02).min(670.0).max(290.0)
+    let compact=width<840.0
+    let inset=if compact { 22.0 } else { 35.0 }
+    let white=rgb(0xffffff)
+    let dim=rgb(0xffffff).with_alpha(0.83)
+    let key=hero_key(g,width)
+    let title=if g.title.contains(" • ") { field(g.title.split(" • "),1) } else { g.title.clone() }
+    v.zstack_box(ui.Box { w:.Fixed(width),h:.Fixed(height),style:fill(mut v,rgb(0x222632),20.0) }) { mut v =>
+        picture(s,mut v,palette(true),key,width,height,g.title)
+        v.col("description",ui.Box { w:.Fixed(width),h:.Fixed(height),pad:ui.Insets.all(inset),gap:8.0 }) { mut v =>
+            let lead=if !s.selected.is_empty() { g.platform.clone() } else if !g.last.is_empty() { "WEITERSPIELEN" } else { "ZULETZT HINZUGEFÜGT" }
+            let size=if title.len()>34 { 30.0 } else if compact { 32.0 } else { (width*0.043).min(51.0) }
+            let text_w=(width*0.49-inset).min(635.0)
+            v.text("eyebrow",lead,font(mut v,13.0,dim,true))
+            v.text_box("title",title,.Fixed(text_w),.Fixed(size*2.52),font(mut v,size,white,true))
+            let genre=field(g.meta,5)
+            let year=field(g.meta,2)
+            let extra=if genre.is_empty() { "" } else { "   ·   $genre" }
+            let row=if s.selected.is_empty() { "${g.platform}   ·   ${g.time}$extra" } else { "$year$extra" }
+            v.text_box("meta",row,.Fixed(text_w),.Fixed(20.0),font(mut v,14.0,white,true))
+            v.row("save",ui.Box { align:.Center,gap:6.0 }) { mut v =>
+                symbol(mut v,if g.sync.contains("konflikt") { "exclamationmark.triangle" } else { "externaldrive" },13.0,dim)
+                let date=if g.last.len()<10 || compact { "" } else { "   ·   Zuletzt ${local_date(g.last[0..10].clone())}" }
+                v.text_box("status","${g.sync}$date",.Fixed(text_w-24.0),.Fixed(20.0),font(mut v,13.0,dim,false))
+            }
+            v.space()
+            game_actions(s,mut v,g)
+        }
+    }
+}
+
+priv fn card(s: State,mut v: ui.View<Event>,p: Palette,g: Game,side: f32,banner: bool) {
+    let key=if banner { wide(landscape(g)) } else { poster(s,g) }
+    let height=if banner { side/2.0 } else if s.square { side*0.887 } else { side*1.5 }
+    let id=v.scope_id().child(g.id)
+    let over=v.hover_within(id)
+    let marked=s.marked.contains(g.id)
+    let lift=v.spring("lift${g.id}",if over { 1.0 } else { 0.0 },motion.SWIFT)
+    let st=v.style(ui.Style { bg:.Some(p.hover.with_alpha(lift*0.68)),radius:14.0,pressed_bg:.Some(p.surface),shadow_blur:10.0,shadow_dy:4.0,shadow_alpha:lift*0.13 })
+    v.col(g.id,ui.Box { w:.Fixed(side),gap:6.0,style:st }) { mut v =>
+        v.zstack_box(ui.Box { w:.Fixed(side),h:.Fixed(height) }) { mut v =>
+            picture(s,mut v,p,key,side+lift*3.0,height+lift*3.0*height/side,g.title)
+            if over && !s.busy && !s.multi {
+                let dark=Palette { surface:rgb(0x141519).with_alpha(0.87),..palette(true) }
+                v.row("quick",ui.Box { w:.Fixed(side),pad:ui.Insets.all(10.0),gap:6.0 }) { mut v =>
+                    icon_button(mut v,dark,"play.fill","Spielen",.Task("play",g.id.clone(),""))
+                    v.space()
+                    icon_button(mut v,dark,if g.favorite { "heart.fill" } else { "heart" },"Favorit",.Task("favorite",g.id.clone(),""))
+                }
+            }
+        }
+        v.row("caption",ui.Box { pad:ui.Insets.xy(7.0,0.0),align:.Center,gap:5.0 }) { mut v =>
+            if s.multi { symbol(mut v,if marked { "checkmark.circle.fill" } else { "circle" },16.0,p.accent) }
+            v.text_box("title",g.title,.Fill,.Fixed(if banner && side>420.0 { 24.0 } else { 38.0 }),font(mut v,15.0,p.ink,true))
+            if !s.multi { icon_button(mut v,p,"ellipsis","Optionen",.Menu(g.id.clone())) }
+        }
+        v.row("labels",ui.Box { pad:ui.Insets { left:7.0,right:9.0,bottom:6.0 },gap:4.0,align:.Center }) { mut v =>
+            if g.favorite { symbol(mut v,"heart.fill",11.0,rgb(0xe84863)) }
+            v.text_box("platform",g.platform,.Fill,.Fixed(17.0),font(mut v,12.0,p.dim,false))
+            if field(g.stats,1).contains("iCloud") { symbol(mut v,"icloud",13.0,p.dim) }
+            if g.local { symbol(mut v,"internaldrive",12.0,p.dim) }
+        }
+    }
+    if s.multi { v.on_click(.Mark(g.id.clone())) } else { v.on_click(.Open(g.id.clone())) }
+    v.describe_click_label(g.title)
+}
+
+priv fn shelf(s: State,mut v: ui.View<Event>,p: Palette,width: f32,title: str,items: Vec<u64>,route: u64) {
+    if items.is_empty() { return }
+    let n=limited(items.len(),if width<1080.0 { 2u64 } else { 3u64 })
+    let side=((width+18.0)/n.to_f32()-18.0).min(900.0)
+    v.col(title,ui.Box { gap:12.0 }) { mut v =>
+        v.row("heading",ui.Box { align:.Center }) { mut v =>
+            v.text("title",title,font(mut v,22.0,p.ink,true))
+            v.space()
+            button(mut v,p,if route==1 { "Alle Spiele" } else { "Mehr anzeigen" },.Nav(route),false)
+        }
+        v.row("items",ui.Box { gap:18.0 }) { mut v =>
+            for i in 0..n { card(s,mut v,p,s.games[items[i]],side,true) }
+        }
+    }
+}
+
+priv fn library(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
+    if s.rows.is_empty() {
+        v.col("empty",ui.Box { align:.Center,pad:ui.Insets.all(76.0),gap:18.0 }) { mut v =>
+            symbol(mut v,"square.stack.3d.up",44.0,p.accent)
+            v.text("title",if s.games.is_empty() { "Deine Bibliothek" } else { "Keine passenden Spiele" },font(mut v,26.0,p.ink,true))
+            if s.games.is_empty() { button(mut v,p,"Spiel hinzufügen",.Job("import"),true) }
+            else { button(mut v,p,"Alle Spiele",.Nav(1),false) }
+        }
+        return
+    }
+    if s.route==0 && s.query.is_empty() {
+        let first=featured(s)
+        hero(s,mut v,s.games[first],width)
+        let rest=s.rows.filter { i => i!=first }
+        shelf(s,mut v,p,width,if s.rows.len()<=4 { "Weitere Spiele" } else { "Zuletzt hinzugefügt" },rest,1)
+        if s.rows.len()>4 {
+            shelf(s,mut v,p,width,"Favoriten",s.favorites,3)
+            let recent=s.recent.filter { i => i!=first }
+            shelf(s,mut v,p,width,"Weiterspielen",recent,2)
+        }
+        return
+    }
+    v.row("controls",ui.Box { align:.Center,gap:10.0 }) { mut v =>
+        v.text("count",if s.rows.len()==1 { "1 Spiel" } else { "${s.rows.len()} Spiele" },font(mut v,14.0,p.dim,true))
+        v.space()
+        if s.multi {
+            if s.marked.len()>0 {
+                button(mut v,p,"Favoriten +${s.marked.len()}",.Task("batch","",std.text.join(s.marked,",")),true)
+            }
+        } else {
+            button(mut v,p,if s.alphabetic { "Titel A–Z" } else if s.route==2 { "Zuletzt gespielt" } else { "Neueste zuerst" },.Sort,false)
+            button(mut v,p,if s.square { "Original" } else { "2 : 3" },.Ratio,false)
+            icon_button(mut v,p,"square.grid.3x3","Covergröße",.Zoom)
+        }
+        button(mut v,p,if s.multi { "Fertig" } else { "Auswählen" },.Multi,false)
+    }
+    let cols=columns(s,width)
+    let h=row_height(s,width)
+    let total=(s.rows.len()+cols-1)/cols
+    let start=limited(first_row(s,width),total-1)
+    let end=limited(start+row_count(s,width),total)
+    v.col("window",ui.Box {}) { mut v =>
+        if start>0 { v.rect("above",ui.Box { h:.Fixed(h*start.to_f32()) }) }
+        for r in start..end {
+            v.row_ix(r,ui.Box { h:.Fixed(h),gap:18.0 }) { mut v =>
+                for j in r*cols..limited((r+1)*cols,s.rows.len()) {
+                    card(s,mut v,p,s.games[s.rows[j]],cell_width(s,width),false)
+                }
+            }
+        }
+        if end<total { v.rect("below",ui.Box { h:.Fixed(h*(total-end).to_f32()) }) }
+    }
+}
+
+priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) {
+    hero(s,mut v,g,width)
+    v.row("tabs",ui.Box { gap:8.0 }) { mut v =>
+        if g.tid.len()==16 {
+            if g.chosen.is_empty() { button(mut v,p,"Spielstände",.Versions,false) }
+            button(mut v,p,"Artwork",.Panel("artwork"),false)
+            button(mut v,p,"Pakete",.Panel("packs"),false)
+            button(mut v,p,"Speicher",.Panel("storage"),false)
+        }
+        if g.tid!="app" { button(mut v,p,"Profil",.Panel("profile"),false) }
+        
+    }
+    let side=(width*0.215).min(248.0)
+    v.row("description",ui.Box { gap:26.0 }) { mut v =>
+        v.col("art",ui.Box { w:.Fixed(side),gap:14.0 }) { mut v =>
+            picture(s,mut v,p,poster(s,g),side,if s.square { side*0.887 } else { side*1.5 },g.title)
+            if !g.logo.is_empty() { picture(s,mut v,p,wide(g.logo),side,side/2.0,g.title) }
+        }
+        v.col("facts",ui.Box { gap:10.0 }) { mut v =>
+            let full=field(g.meta,1)
+            v.text_box("heading",if full.is_empty() { g.title } else { full },.Fill,.Fixed(49.0),font(mut v,21.0,p.ink,true))
+            let summary=field(g.meta,6)
+            if !summary.is_empty() { v.text_box("summary",summary,.Fill,.Fixed(63.0),font(mut v,15.0,p.ink,false)) }
+            for i in [3u64,4,7,13] {
+                let text=field(g.meta,i)
+                let label=if i==3 { "Entwicklung" } else if i==4 { "Vertrieb" } else if i==7 { "Region" } else { "Spielmodus" }
+                if !text.is_empty() { info(mut v,p,label,text) }
+            }
+            info(mut v,p,"Spielzeit",g.time)
+            info(mut v,p,"Zuletzt · UTC",if g.last.is_empty() { "Noch nie" } else { local_date(g.last) })
+            info(mut v,p,"Emulator",profile_name(s,g))
+            if !field(g.stats,2).is_empty() { info(mut v,p,"Spieldatei",field(g.stats,2)) }
+            if !field(g.stats,1).is_empty() { info(mut v,p,"Verfügbarkeit",field(g.stats,1)) }
+            if !field(g.meta,11).is_empty() { info(mut v,p,"Quelle",field(g.meta,11)) }
+            v.text_box("path",g.path,.Fill,.Fixed(44.0),font(mut v,12.0,p.dim,false))
+        }
+    }
+    if !field(g.meta,12).is_empty() {
+        v.text("screens","Spielansicht",font(mut v,20.0,p.ink,true))
+        let path=field(g.meta,12)
+        picture(s,mut v,p,wide(path),width.min(540.0),width.min(540.0)*0.5,g.title)
+    }
+}
+
+priv fn gallery(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) {
+    v.text("heading","Artwork auswählen",font(mut v,26.0,p.ink,true))
+    v.text_box("title","${g.title}   ·   ${field(g.meta,11)}",.Fill,.Fixed(24.0),font(mut v,14.0,p.dim,false))
+    v.row("tools",ui.Box { gap:8.0 }) { mut v =>
+        button(mut v,p,"Cover …",.Job("cover"),false)
+        button(mut v,p,"Hintergrund …",.Job("manualHero"),false)
+        button(mut v,p,"Logo …",.Job("manualLogo"),false)
+        button(mut v,p,"Neu suchen",.Job("refresh"),false)
+    }
+    for kind in ["covers","heroes","logos","screens"] {
+        let options=s.variants.filter { x => x[1]==kind }
+        if options.is_empty() { continue }
+        let title=if kind=="covers" { "Cover" } else if kind=="heroes" { "Hintergründe" } else if kind=="screens" { "Screenshots" } else { "Logos" }
+        let cols=if kind=="covers" { 4u64 } else { 3u64 }
+        let side=((width+16.0)/cols.to_f32()-16.0).min(360.0)
+        v.col(kind,ui.Box { gap:12.0 }) { mut v =>
+            v.text("kind",title,font(mut v,19.0,p.ink,true))
+            for row in 0..((options.len()+cols-1)/cols) {
+                v.row_ix(row,ui.Box { gap:16.0 }) { mut v =>
+                    for j in (row*cols)..limited((row+1)*cols,options.len()) {
+                        let path=field(options[j],2)
+                        let op=if kind=="covers" { "pickCover" } else if kind=="logos" { "pickLogo" } else { "pickHero" }
+                        v.col(path,ui.Box { w:.Fixed(side),gap:7.0 }) { mut v =>
+                            picture(s,mut v,p,variant_key(kind,path),side,if kind=="covers" { side*0.887 } else { side/2.0 },title)
+                            let current=field(options[j],4)=="1" || path==g.cover || path==g.hero || path==g.logo
+                            v.text("dimensions",field(options[j],3),font(mut v,13.0,p.dim,false))
+                            if current { v.text("chosen","Aktiv",font(mut v,14.0,p.accent,true)) }
+                            else { button(mut v,p,if kind=="screens" { "Als Hintergrund" } else { "Auswählen" },.Task(op.clone(),g.id.clone(),path.clone()),false) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn packages(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+    v.text("title","Texturen & Mods",font(mut v,27.0,p.ink,true))
+    v.text_box("game","${g.title}  ·  SORA  ·  ${g.tid}",.Fill,.Fixed(32.0),font(mut v,15.0,p.dim,false))
+    if !field(g.packs,7).is_empty() { v.text_box("notice",field(g.packs,7),.Fill,.Fixed(46.0),font(mut v,14.0,p.accent,false)) }
+    for mod in [false,true] {
+        let name=field(g.packs,if mod { 5 } else { 1 })
+        let active=field(g.packs,if mod { 6 } else { 4 })=="1"
+        let suffix=if mod { "Mod" } else { "Pack" }
+        v.col(suffix,ui.Box { gap:14.0,pad:ui.Insets.all(22.0),style:fill(mut v,p.rail,16.0) }) { mut v =>
+            v.row("type",ui.Box { align:.Center,gap:12.0 }) { mut v =>
+                symbol(mut v,if mod { "shippingbox" } else { "square.3.layers.3d" },25.0,p.accent)
+                v.text("label",if mod { "RomFS-Mod" } else { "HD-Texturen" },font(mut v,19.0,p.ink,true))
+                v.space()
+                if !name.is_empty() { v.text("active",if active { "Aktiv" } else { "Inaktiv" },font(mut v,14.0,p.accent,true)) }
+            }
+            if name.is_empty() {
+                v.text_box("note",if mod { "Wähle den entpackten Mod-Ordner für dieses Spiel." } else { "Wähle den entpackten Texturordner für diese Titel-ID. Das Original bleibt erhalten." },.Fill,.Fixed(40.0),font(mut v,14.0,p.dim,false))
+                if !s.busy { button(mut v,p,"Ordner importieren …",.Job("import$suffix"),true) }
+            } else {
+                info(mut v,p,"Paket",name)
+                if !mod {
+                    info(mut v,p,"Größe",field(g.packs,3))
+                    info(mut v,p,"Version",if field(g.packs,2).is_empty() { "Keine Versionsangabe" } else { field(g.packs,2) })
+                }
+                if !s.busy {
+                    v.row("tools",ui.Box { gap:10.0 }) { mut v =>
+                        button(mut v,p,if active { "Deaktivieren" } else { "Aktivieren" },.Job(if active { "disable$suffix" } else { "enable$suffix" }),true)
+                        if !active { button(mut v,p,"Entfernen …",.Job("remove$suffix"),false) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn profile_name(s: State,g: Game) -> str {
+    if !g.chosen.is_empty() {
+        for option in s.profiles { if option[1]==g.chosen { return field(option,2) } }
+    }
+    if g.tid=="gba" { return "mGBA" }
+    if g.tid=="app" { return "Eigenständige App" }
+    s.emulator.clone()
+}
+priv fn profiles(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+    v.text("title","Spielprofil",font(mut v,26.0,p.ink,true))
+    info(mut v,p,"Spiel",g.title)
+    info(mut v,p,"Aktiv",profile_name(s,g))
+    v.text_box("help","Nur das SORA-Standardprofil unterstützt die automatische Spielstandverwaltung und HD-Pakete.",.Fill,.Fixed(46.0),font(mut v,15.0,p.dim,false))
+    button(mut v,p,"Standardprofil verwenden",.Task("chooseProfile",g.id.clone(),""),false)
+    for entry in s.profiles {
+        if entry[3]==g.platform {
+            button(mut v,p,"${entry[2]} · ${entry[1][0..6]}",.Task("chooseProfile",g.id.clone(),entry[1].clone()),false)
+        }
+    }
+    button(mut v,p,"Eigenes Profil …",.Job("newProfile"),true)
+}
+
+priv fn storage(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+    v.text("heading","Lokaler Speicher",font(mut v,26.0,p.ink,true))
+    v.text_box("name",g.title,.Fill,.Fixed(36.0),font(mut v,18.0,p.ink,true))
+    info(mut v,p,"Quelle",field(g.stats,1))
+    info(mut v,p,"Spiel",field(g.stats,2))
+    info(mut v,p,"Spielstände",field(g.stats,3))
+    info(mut v,p,"Lokale Kopie",if g.local { "Verfügbar" } else { "Nicht im Cache" })
+    if !field(g.packs,3).is_empty() { info(mut v,p,"Texturen",field(g.packs,3)) }
+    if !s.busy {
+        v.row("tools",ui.Box { gap:10.0 }) { mut v =>
+            if !g.local { button(mut v,p,"Herunterladen",.Job("download"),true) }
+            if field(g.stats,4)=="1" { button(mut v,p,"Offline-Schutz aufheben",.Job("unpin"),false) }
+            else {
+                button(mut v,p,"Offline behalten",.Job("pin"),false)
+                if g.local { button(mut v,p,"Cache freigeben",.Job("evict"),false) }
+            }
+        }
+        if s.cloud.starts_with("/") { button(mut v,p,"In Cloud-Ordner kopieren …",.Job("publishGame"),false) }
+        else { button(mut v,p,"Cloud-Ordner auswählen …",.Job("cloud"),false) }
+    }
+}
+priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
+    if s.route==5 {
+        v.text("title","Emulatorprofile",font(mut v,24.0,p.ink,true))
+        info(mut v,p,"Nintendo 3DS",s.emulator)
+        info(mut v,p,"Dateiformate","3DS und CCI · SORA mit Direktstart")
+        button(mut v,p,"SORA auswählen …",.Job("emulator"),true)
+        if !field(s.totals,4).is_empty() { info(mut v,p,"Game Boy Advance","mGBA · GBA") }
+        v.text_box("info","Öffne ein Spiel und wähle Profil, um weitere Emulatoren und eigene Startargumente zu hinterlegen.",.Fill,.Fixed(48.0),font(mut v,15.0,p.dim,false))
+        for profile in s.profiles { info(mut v,p,profile[3],profile[2]) }
+        button(mut v,p,"Mac-App hinzufügen …",.Job("standalone"),false)
+    } else if s.route==8 {
+        v.col("cloud",ui.Box { gap:14.0,pad:ui.Insets.all(22.0),style:fill(mut v,p.rail,17.0) }) { mut v =>
+            symbol(mut v,"icloud",29.0,p.accent)
+            v.text("title","iCloud Drive",font(mut v,22.0,p.ink,true))
+            v.text_box("path",s.cloud,.Fill,.Fixed(34.0),font(mut v,14.0,p.dim,false))
+            v.text_box("help","Der Ordner synchronisiert Spielstände beim Spielen und Aktualisieren. Spiele werden erst nach deiner Bestätigung kopiert.",.Fill,.Fixed(44.0),font(mut v,14.0,p.ink,false))
+            v.row("tools",ui.Box { gap:8.0 }) { mut v =>
+                button(mut v,p,"Ordner wählen …",.Job("cloud"),true)
+                if s.cloud.starts_with("/") {
+                    button(mut v,p,"Spiele einlesen",.Job("discover"),false)
+                    button(mut v,p,"Trennen",.Job("disconnect"),false)
+                }
+            }
+        }
+        let cap=field(s.totals,3)
+        info(mut v,p,"Cache & Offline",field(s.totals,1))
+        info(mut v,p,"Sicherungen",field(s.totals,2))
+        button(mut v,p,if cap=="0" { "Cache-Limit festlegen …" } else { "Cache-Limit · $cap MiB" },.Job("limit"),false)
+        let start=limited(s.page*PAGE,s.games.len())
+        if s.games.len()>PAGE {
+            v.row("pages",ui.Box { gap:8.0 }) { mut v =>
+                if s.page>0 { button(mut v,p,"Vorherige",.Page(s.page-1),false) }
+                if start+PAGE<s.games.len() { button(mut v,p,"Weitere",.Page(s.page+1),false) }
+            }
+        }
+        for i in start..limited(start+PAGE,s.games.len()) {
+            let g=s.games[i]
+            if g.tid.len()!=16 { continue }
+            v.row(g.id,ui.Box { align:.Center,gap:10.0 }) { mut v =>
+                v.text_box("title",g.title,.Fill,.Fixed(38.0),font(mut v,15.0,p.ink,true))
+                v.text("size",if g.local { "Cache · ${field(g.stats,2)}" } else { "Quelle · ${field(g.stats,2)}" },font(mut v,14.0,p.dim,false))
+                button(mut v,p,"Verwalten",.Manage(g.id.clone()),false)
+            }
+        }
+    } else {
+        v.text("meta","Metadaten & Artwork",font(mut v,22.0,p.ink,true))
+        v.text_box("about","Nintendo und GameTDB liefern Titelinformationen und Bilder bei erkanntem Produktcode. Für zusätzliche Bildvarianten kannst du SteamGridDB im Schlüsselbund konfigurieren.",.Fill,.Fixed(66.0),font(mut v,15.0,p.dim,false))
+        button(mut v,p,"SteamGridDB konfigurieren …",.Job("credentials"),true)
+        button(mut v,p,"Fehlende Metadaten laden",.Job("enrich"),false)
+        info(mut v,p,"Darstellung",if s.night { "System · Dunkel" } else { "System · Hell" })
+        info(mut v,p,"Bibliothek","${s.games.len()} Spiele")
+        info(mut v,p,"Version","Kairo 0.2.0-alpha.1 · Build 2")
+    }
+}
