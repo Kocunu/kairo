@@ -1,0 +1,224 @@
+From d5537e91fec9ae01c184577be4f6df9a182fe50f Mon Sep 17 00:00:00 2001
+From: Kocunu <Kocunu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:29:58 +0100
+Subject: [PATCH] feat(mac): support isolated single-game Kairo launches
+
+---
+ src/azahar_fuji_mac/CMakeLists.txt            |  2 +-
+ src/azahar_fuji_mac/FujiBridge.mm             | 18 +++++++++++---
+ src/azahar_fuji_mac/Swift/AzaharFujiApp.swift | 24 +++++++++++++++++++
+ .../Swift/GameSessionStore.swift              |  7 +++++-
+ src/azahar_fuji_mac/Swift/LibraryView.swift   |  4 ++--
+ .../Swift/SoraCacheStatus.swift               |  4 ++--
+ .../Swift/SoraContentView.swift               |  2 +-
+ .../Swift/SoraGraphicsView.swift              |  2 +-
+ src/azahar_fuji_mac/Swift/SoraPacksView.swift |  4 ++--
+ .../Swift/SoraSaveRecovery.swift              |  4 ++--
+ src/azahar_fuji_mac/Swift/SoraStates.swift    |  2 +-
+ src/azahar_fuji_mac/Swift/SoraToolsView.swift |  2 +-
+ tools/sora/build.sh                           |  2 +-
+ 13 files changed, 59 insertions(+), 18 deletions(-)
+
+diff --git a/src/azahar_fuji_mac/CMakeLists.txt b/src/azahar_fuji_mac/CMakeLists.txt
+index e1d1073..60d0aa3 100644
+--- a/src/azahar_fuji_mac/CMakeLists.txt
++++ b/src/azahar_fuji_mac/CMakeLists.txt
+@@ -163,3 +163,3 @@ set_target_properties(azahar_fuji_native PROPERTIES
+     MACOSX_BUNDLE_BUNDLE_NAME "SORA"
+-    MACOSX_BUNDLE_GUI_IDENTIFIER "com.kocunu.sora"
++    MACOSX_BUNDLE_GUI_IDENTIFIER "com.kocunu.sora.kairo"
+     MACOSX_BUNDLE_BUNDLE_VERSION "16"
+diff --git a/src/azahar_fuji_mac/FujiBridge.mm b/src/azahar_fuji_mac/FujiBridge.mm
+index 827b7a6..fb2950e 100644
+--- a/src/azahar_fuji_mac/FujiBridge.mm
++++ b/src/azahar_fuji_mac/FujiBridge.mm
+@@ -6,2 +6,4 @@
+ #include <algorithm>
++#include <fcntl.h>
++#include <sys/file.h>
+ #include "core/savestate.h"
+@@ -2377,5 +2379,9 @@ static OSStatus GlobalAudioTopologyListener(AudioObjectID /*object_id*/,
+ - (void)initializeCore {
+-    NSURL* support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+-                                                          inDomains:NSUserDomainMask].firstObject;
+-    NSURL* root = [support URLByAppendingPathComponent:@"SORA" isDirectory:YES];
++    NSArray<NSString*>* args = NSProcessInfo.processInfo.arguments;
++    if (args.count != 5 || ![args[1] isEqualToString:@"--kairo-rom"] ||
++        !args[2].absolutePath || ![args[3] isEqualToString:@"--kairo-root"] ||
++        !args[4].absolutePath) {
++        exit(64);
++    }
++    NSURL* root = [NSURL fileURLWithPath:args[4] isDirectory:YES];
+     [self initializeCoreAtRoot:root];
+@@ -2399,3 +2405,9 @@ - (void)initializeCoreAtRoot:(NSURL*)root {
+     }
++    // Keep an exclusive lock until process exit, including engine shutdown.
+     const std::string user_dir = std::string(root.fileSystemRepresentation) + "/";
++    const int lockFD = open((user_dir + ".sora-session.lock").c_str(),
++                            O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
++    if (lockFD < 0 || flock(lockFD, LOCK_EX | LOCK_NB) != 0) {
++        exit(75);
++    }
+     FileUtil::SetUserPath(user_dir);
+diff --git a/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift b/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
+index 6236d6d..1d5274d 100644
+--- a/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
++++ b/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
+@@ -8,2 +8,12 @@ import SwiftUI
+ 
++// This dedicated build has no implicit access to the regular SORA user directory.
++enum KairoLaunch {
++    static let root: URL = {
++        let args = CommandLine.arguments
++        guard args.count == 5, args[1] == "--kairo-rom", args[2].hasPrefix("/"),
++              args[3] == "--kairo-root", args[4].hasPrefix("/") else { exit(64) }
++        return URL(fileURLWithPath: args[4], isDirectory: true)
++    }()
++}
++
+ private final class WindowAccessorNSView: NSView {
+@@ -151,3 +161,10 @@ private struct MainContentView: View {
+         .onAppear {
++            guard appDelegate.gameSession == nil else { return }
+             appDelegate.gameSession = gameSession
++            _ = KairoLaunch.root
++            DispatchQueue.main.async {
++                let game = FujiCoreController.shared().metadata(forROMPath: CommandLine.arguments[2])
++                gameSession.launchGame(game)
++                NSApp.activate(ignoringOtherApps: true)
++            }
+         }
+@@ -155,2 +172,7 @@ private struct MainContentView: View {
+             if !isPlaying {
++                DispatchQueue.main.async {
++                    if !gameSession.isPlaying && gameSession.pendingGame == nil {
++                        NSApp.terminate(nil)
++                    }
++                }
+                 autoPaused = false
+@@ -315,2 +337,4 @@ final class FujiAppDelegate: NSObject, NSApplicationDelegate {
+ 
++    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
++
+     func applicationDidFinishLaunching(_ notification: Notification) {
+diff --git a/src/azahar_fuji_mac/Swift/GameSessionStore.swift b/src/azahar_fuji_mac/Swift/GameSessionStore.swift
+index 1a3bf1e..7c1764d 100644
+--- a/src/azahar_fuji_mac/Swift/GameSessionStore.swift
++++ b/src/azahar_fuji_mac/Swift/GameSessionStore.swift
+@@ -238,2 +238,6 @@ final class GameSessionStore: ObservableObject {
+     func launchGame(_ game: FujiGameMetadata) {
++        guard game.path == CommandLine.arguments[2] else {
++            lastErrorMessage = "Bitte starte weitere Spiele über Kairo."
++            return
++        }
+         guard !isTerminating else { return }
+@@ -339,2 +343,3 @@ final class GameSessionStore: ObservableObject {
+ 
++        FileHandle.standardOutput.write(Data("KAIRO_STARTED\n".utf8))
+         supportsStates = FujiCoreController.shared().supportsStates()
+@@ -531,3 +536,3 @@ final class GameSessionStore: ObservableObject {
+         let fm = FileManager.default
+-        let baseFolder = URL.applicationSupportDirectory.appending(path: "SORA/Screenshots")
++        let baseFolder = KairoLaunch.root.appending(path: "Screenshots")
+         do {
+diff --git a/src/azahar_fuji_mac/Swift/LibraryView.swift b/src/azahar_fuji_mac/Swift/LibraryView.swift
+index 2899ae0..775d764 100644
+--- a/src/azahar_fuji_mac/Swift/LibraryView.swift
++++ b/src/azahar_fuji_mac/Swift/LibraryView.swift
+@@ -1686,3 +1686,3 @@ extension FujiGameMetadata {
+ private enum CoverStorage {
+-    static let directory = URL.applicationSupportDirectory.appendingPathComponent("SORA/Covers")
++    static let directory = KairoLaunch.root.appendingPathComponent("Covers")
+ 
+@@ -1837,3 +1837,3 @@ private struct SoraCaptures: View {
+             files = await Task.detached {
+-                let folder = URL.applicationSupportDirectory.appending(path: "SORA/Screenshots")
++                let folder = KairoLaunch.root.appending(path: "Screenshots")
+                 let all = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+diff --git a/src/azahar_fuji_mac/Swift/SoraCacheStatus.swift b/src/azahar_fuji_mac/Swift/SoraCacheStatus.swift
+index 2cc64e3..c1205ba 100644
+--- a/src/azahar_fuji_mac/Swift/SoraCacheStatus.swift
++++ b/src/azahar_fuji_mac/Swift/SoraCacheStatus.swift
+@@ -102,4 +102,4 @@ struct SoraCacheStatus: View {
+         let fm = FileManager.default
+-        guard var root = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+-        for component in ["SORA", "enhanced", String(id)] {
++        var root = KairoLaunch.root
++        for component in ["enhanced", String(id)] {
+             root.appendPathComponent(component, isDirectory: true)
+diff --git a/src/azahar_fuji_mac/Swift/SoraContentView.swift b/src/azahar_fuji_mac/Swift/SoraContentView.swift
+index 99570d9..2b45b32 100644
+--- a/src/azahar_fuji_mac/Swift/SoraContentView.swift
++++ b/src/azahar_fuji_mac/Swift/SoraContentView.swift
+@@ -149,3 +149,3 @@ struct SoraContentView: View {
+         let title = String(format: "%016llX", game.titleID)
+-        let root = URL.applicationSupportDirectory.appendingPathComponent("SORA")
++        let root = KairoLaunch.root
+         do {
+diff --git a/src/azahar_fuji_mac/Swift/SoraGraphicsView.swift b/src/azahar_fuji_mac/Swift/SoraGraphicsView.swift
+index e5380d8..0b0fb83 100644
+--- a/src/azahar_fuji_mac/Swift/SoraGraphicsView.swift
++++ b/src/azahar_fuji_mac/Swift/SoraGraphicsView.swift
+@@ -102,3 +102,3 @@ struct SoraGraphicsView: View {
+                 Toggle(tr("Spieltexturen als PNG speichern", "Dump game textures as PNG"), isOn: $dump)
+-                let directory = URL.applicationSupportDirectory.appending(path: "SORA/dump/textures")
++                let directory = KairoLaunch.root.appending(path: "dump/textures")
+                 if FileManager.default.fileExists(atPath: directory.path) {
+diff --git a/src/azahar_fuji_mac/Swift/SoraPacksView.swift b/src/azahar_fuji_mac/Swift/SoraPacksView.swift
+index 7206ca5..9b8e7ec 100644
+--- a/src/azahar_fuji_mac/Swift/SoraPacksView.swift
++++ b/src/azahar_fuji_mac/Swift/SoraPacksView.swift
+@@ -135,3 +135,3 @@ private struct PackStore: Sendable {
+     private var fm: FileManager { .default }
+-    private var root: URL { URL.applicationSupportDirectory.appending(path: "SORA") }
++    private var root: URL { KairoLaunch.root }
+     private var category: String { textures ? "textures" : "mods" }
+@@ -144,3 +144,3 @@ private struct PackStore: Sendable {
+         for destination in [shelf, active.deletingLastPathComponent()] {
+-            var path = URL.applicationSupportDirectory
++            var path = KairoLaunch.root
+             for part in destination.pathComponents.dropFirst(path.pathComponents.count) {
+diff --git a/src/azahar_fuji_mac/Swift/SoraSaveRecovery.swift b/src/azahar_fuji_mac/Swift/SoraSaveRecovery.swift
+index 749931f..c555a05 100644
+--- a/src/azahar_fuji_mac/Swift/SoraSaveRecovery.swift
++++ b/src/azahar_fuji_mac/Swift/SoraSaveRecovery.swift
+@@ -266,3 +266,3 @@ struct SoraSaveRecovery: View {
+         defer { busy = false }
+-        let store = RecoveryStore(root: URL.applicationSupportDirectory.appendingPathComponent("SORA"),
++        let store = RecoveryStore(root: KairoLaunch.root,
+                                   title: titleID, savePath: paths.saveDataPath, extraPath: paths.extdataPath)
+@@ -302,3 +302,3 @@ struct SoraSaveRecovery: View {
+         guard panel.runModal() == .OK, let folder = panel.url else { return }
+-        let store = RecoveryStore(root: URL.applicationSupportDirectory.appendingPathComponent("SORA"),
++        let store = RecoveryStore(root: KairoLaunch.root,
+                                   title: titleID, savePath: paths.saveDataPath, extraPath: paths.extdataPath)
+diff --git a/src/azahar_fuji_mac/Swift/SoraStates.swift b/src/azahar_fuji_mac/Swift/SoraStates.swift
+index dfbcdea..a5caad8 100644
+--- a/src/azahar_fuji_mac/Swift/SoraStates.swift
++++ b/src/azahar_fuji_mac/Swift/SoraStates.swift
+@@ -22,3 +22,3 @@ final class SoraStates: ObservableObject {
+     }
+-    static let directory = URL.applicationSupportDirectory.appending(path: "SORA/states")
++    static let directory = KairoLaunch.root.appending(path: "states")
+     static func url(_ id: UInt64, _ slot: Int) -> URL {
+diff --git a/src/azahar_fuji_mac/Swift/SoraToolsView.swift b/src/azahar_fuji_mac/Swift/SoraToolsView.swift
+index f64692e..9bd0b53 100644
+--- a/src/azahar_fuji_mac/Swift/SoraToolsView.swift
++++ b/src/azahar_fuji_mac/Swift/SoraToolsView.swift
+@@ -189,3 +189,3 @@ struct SoraToolsView: View {
+             }
+-            let folder = URL.applicationSupportDirectory.appendingPathComponent("SORA/amiibo")
++            let folder = KairoLaunch.root.appendingPathComponent("amiibo")
+             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+diff --git a/tools/sora/build.sh b/tools/sora/build.sh
+index e02201a..a7e130d 100755
+--- a/tools/sora/build.sh
++++ b/tools/sora/build.sh
+@@ -21,3 +21,3 @@ codesign --verify --strict --deep "$app"
+ lipo -verify_arch arm64 "$app/Contents/MacOS/SORA"
+-[[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == com.kocunu.sora ]]
++[[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == com.kocunu.sora.kairo ]]
+ if otool -L "$app/Contents/MacOS/SORA" | grep -Eq '/(opt/homebrew|usr/local)/'; then
+-- 
+2.54.0 (Apple Git-157)
+

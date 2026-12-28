@@ -1,0 +1,96 @@
+# iCloud Drive transport
+
+A user-selected folder is an ordinary filesystem location. The macOS adapter
+does not request a private ubiquity container or access CloudKit. The user's Mac
+manages the Apple account and iCloud Drive. The local unsandboxed test binary
+worked without iCloud entitlements or a developer account. System privacy
+permissions, sandbox bookmarks and the user's provider configuration still
+matter. Using app-specific iCloud Documents or CloudKit would require
+[configuring the iCloud capability and containers](https://developer.apple.com/documentation/xcode/configuring-icloud-services).
+
+## Adapter contract
+
+Run these synchronous functions on workers. Foundation exposes URL resource
+keys, provider notifications and coordination that ordinary file APIs lack.
+
+- KFetch checks provider status, requests [a download](https://developer.apple.com/documentation/foundation/filemanager/startdownloadingubiquitousitem(at:))
+  if needed and polls fresh URL values for up to 45 seconds. A downloaded
+  but stale version is insufficient. Individual OS calls can take longer.
+  [NSMetadataQuery](https://developer.apple.com/documentation/foundation/nsmetadataubiquitousitempercentdownloadedkey)
+  can provide percentage data where available. The adapter only reports stages.
+- KStage accepts a matching SHA-256 cache entry offline. This is safe for
+  content-addressed immutable files. A cache hit says nothing about newer saves.
+  On miss the adapter coordinates source and destination, hashes the temporary
+  copy and publishes with exclusive rename. A mismatch leaves existing data
+  intact. Only the local copy should be passed to the emulator.
+- KPublish copies one immutable file using [NSFileCoordinator](https://developer.apple.com/documentation/foundation/nsfilecoordinator)
+  and exclusive rename. Repeating an identical write succeeds. Reusing the
+  same name for different bytes fails. Use unique IDs, publish payload before
+  manifest, validate referenced files on receipt and keep local history.
+  Provider ordering is not guaranteed. Coordination is local to the Mac.
+- KStatus uses NSURLIsUbiquitousItemKey and provider metadata. A write to
+  the folder is distinct from [an upload acknowledgement](https://developer.apple.com/documentation/foundation/urlresourcevalues/ubiquitousitemisuploaded).
+  This does not imply another machine has received the file. A missing provider
+  flag gives local status only. Query each immutable file separately.
+- Provider conflicts are checked via URL metadata and [NSFileVersion](https://developer.apple.com/documentation/foundation/nsfileversion).
+  They block copying. The adapter never resolves or deletes conflicting
+  versions. Divergent history with different filenames needs independent
+  ancestry checks at the application layer.
+- Keep SQLite, device configuration and writable saves local. Never run cache
+  removal against the selected folder. [Provider eviction](https://developer.apple.com/documentation/foundation/filemanager/evictubiquitousitem(at:))
+  is exercised only on a freshly created test fixture after upload confirmation.
+  On Windows replace these macOS functions with a provider-aware backend.
+  Placeholder hydration, conflict reporting and acknowledgement on Windows
+  have not been tested.
+
+## Reproduction
+
+```sh
+mkdir -p build
+clang -fobjc-arc -Wall -Wextra -Werror native/cloud.m tests/cloud.m -framework Foundation -o build/test-cloud
+build/test-cloud
+# Opt-in only. Creates and retains one unique Kairo-Test-UUID folder in iCloud Drive.
+build/test-cloud --icloud
+```
+
+On macOS 26.7.4 arm64, a three-byte synthetic file published in 17.50 ms.
+The OS confirmed upload about seven seconds later. Status changed to
+“Nur in iCloud” after eviction. Download, local staging and checksum
+verification completed in 529.18 ms. The local control measured 7.86 and
+1.54 ms for publication and staging respectively. These are single samples.
+The test also rejected a changed publication, a wrong expected digest and
+a mismatched existing cache entry, and reused a valid cache with a missing
+source. A pass alone does not prove a round trip on other machines. Inspect
+the upload and eviction lines. No second hardware device was involved.
+
+## Local archive
+
+KPack accepts a quiescent directory and a fresh destination outside that
+directory. Missing source returns “Leer”. Even an existing empty directory
+is a distinct snapshot. KSA1 stores sorted relative names, empty directories,
+file data and an internal SHA-256 trailer. It omits .DS_Store and filesystem
+metadata. It does not interpret emulator-specific data or verify its semantic
+validity. SHA-256 detects damage and cannot establish the author's identity.
+Only restore trusted histories with a verified external digest.
+
+The macOS adapter rejects symlink entries, special files, traversal, control
+characters, ambiguous separators and oversized input. Limits per archive are
+512 MiB of payload, 4,096 entries, 32 path components, 255 UTF-8 bytes per
+component and 1,023 bytes per relative path. Streams use 64 KiB buffers.
+Callers must supply trusted local parent directories and exclude concurrent
+writers including emulator processes. An application lock cannot exclude
+external writers. KUnpack extracts exclusively into a fresh sibling, verifies
+the trailer and swaps with the target atomically via renamex_np(RENAME_SWAP).
+The previous directory stays next to the restored one as Kairo-Backup-UUID.
+An interrupted operation can leave extra copies. No retention policy removes
+them. The Windows port will need its own transaction/recovery strategy.
+
+```sh
+clang -fobjc-arc -Wall -Wextra -Werror native/archive.m tests/archive.m -framework Foundation -o build/test-archive
+build/test-archive
+```
+
+Local test coverage includes deterministic output, old directory preservation,
+restoring to a missing target, bad digest, traversal with recomputed digest,
+symlinks and sparse over-limit files. Both local tests also passed when built
+with -fsanitize=address,undefined on macOS 26.7.4 arm64.

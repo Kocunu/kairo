@@ -1,0 +1,519 @@
+namespace kairo
+
+priv const PAGE: u64 = 20
+priv const SIDE: f32 = 214.0
+priv const NAV: [str; 7] = ["Übersicht", "Alle Spiele", "Zuletzt gespielt", "Favoriten", "Heruntergeladen", "Emulatoren", "Einstellungen"]
+priv const ICONS: [str; 7] = ["house", "square.grid.2x2", "clock", "heart", "arrow.down.circle", "gamecontroller", "gearshape"]
+
+priv struct Cover { key: str, image: ui.ImageId }
+
+pub struct State {
+    pub games: Vec<Game> = []
+    pub versions: Vec<str> = []
+    pub emulator: str = ""
+    pub cloud: str = ""
+    pub status: str = ""
+    pub busy: bool = false
+    pub revision: u64 = 0
+    priv selected: str = ""
+    priv route: u64 = 0
+    priv page: u64 = 0
+    priv platform: str = ""
+    priv query: str = ""
+    priv alphabetic: bool = false
+    priv contrast: bool = false
+    priv confirm: str = ""
+    priv history: bool = false
+    priv night: bool = false
+    priv job: str = ""
+    priv value: str = ""
+    priv dirty: bool = true
+    priv rows: Vec<u64> = []
+    priv recent: Vec<u64> = []
+    priv favorites: Vec<u64> = []
+    priv platforms: Vec<str> = []
+    priv covers: Vec<Cover> = []
+}
+
+priv enum Event {
+    Nav(u64), System(str), Open(str), Back, Search(str), Sort, Page(u64)
+    Job(str), Versions, Restore(str), Confirm(str), Find(ui.Id)
+}
+
+priv fn select_rows(mut s: State) {
+    s.rows.clear()
+    s.recent.clear()
+    s.favorites.clear()
+    s.platforms.clear()
+    let needle = std.text.lower(s.query)
+    for i in 0..s.games.len() {
+        let g = s.games[i]
+        if !s.platforms.contains(g.platform) { s.platforms.push(g.platform.clone()) }
+        if !needle.is_empty() && !std.text.lower(g.title).contains(needle) { continue }
+        if s.route == 7 && s.platform != g.platform { continue }
+        if s.route == 2 && g.last.is_empty() { continue }
+        if s.route == 3 && !g.favorite { continue }
+        if s.route == 4 && !g.local { continue }
+        if g.favorite { s.favorites.push(i) }
+        if !g.last.is_empty() { s.recent.push(i) }
+        s.rows.push(i)
+    }
+    let games = s.games
+    if s.alphabetic {
+        s.rows.sort_by { a, b => std.text.cmp(games[a].title, games[b].title) }
+    } else if s.route == 2 {
+        s.rows.sort_by { a, b => std.text.cmp(games[b].last, games[a].last) }
+    }
+    s.recent.sort_by { a, b => std.text.cmp(games[b].last, games[a].last) }
+    if s.page * PAGE >= s.rows.len() { s.page = 0 }
+}
+
+priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.Cmds<Event> {
+    // A queued operation owns the current game until dispatched.
+    if !s.job.is_empty() { return move cmds }
+    s.confirm = ""
+    match move ev {
+        .Find(id) => cmds.focus(id)
+        .Confirm(label) => s.confirm = move label
+        .Nav(n) => { s.route = n; s.page = 0; s.selected = ""; s.query = ""; s.alphabetic = false }
+        .System(p) => { s.route = 7; s.platform = move p; s.selected = ""; s.query = ""; s.page = 0 }
+        .Open(id) => { s.selected = move id; s.history = false }
+        .Back => { if s.history { s.history = false } else { s.selected = "" } }
+        .Search(q) => { s.query = move q; s.selected = ""; s.page = 0 }
+        .Sort => s.alphabetic = !s.alphabetic
+        .Page(n) => s.page = n
+        .Job(kind) => { if !s.busy { s.job = move kind } }
+        .Versions => {
+            if !s.busy {
+                s.history = true
+                s.versions.clear()
+                s.job = "history"
+            }
+        }
+        .Restore(version) => { if !s.busy { s.job = "restore"; s.value = move version } }
+    }
+    s.dirty = true
+    move cmds
+}
+
+priv struct Palette {
+    bg: ui.Color, rail: ui.Color, ink: ui.Color, dim: ui.Color, accent: ui.Color
+    surface: ui.Color, hover: ui.Color, hair: ui.Color
+}
+
+priv fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
+
+priv fn palette(n: bool) -> Palette {
+    if n {
+        Palette { bg: rgb(0x19191c), rail: rgb(0x212125), ink: rgb(0xfafafa), dim: rgb(0xafafb7), accent: rgb(0x8caaFF), surface: rgb(0x2d2d32), hover: rgb(0x38383f), hair: rgb(0x38383c) }
+    } else {
+        Palette { bg: rgb(0xffffff), rail: rgb(0xf3f4f7), ink: rgb(0x202126), dim: rgb(0x666872), accent: rgb(0x275dda), surface: rgb(0xf1f2f5), hover: rgb(0xe4e7ef), hair: rgb(0xe6e7ea) }
+    }
+}
+
+priv fn font(mut v: ui.View<Event>, size: f32, c: ui.Color, strong: bool) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(c), font: ui.Font.sized(size, if strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }) })
+}
+
+priv fn fill(mut v: ui.View<Event>, color: ui.Color, r: f32) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(color), radius: r, corners: .Squircle })
+}
+
+priv fn symbol(mut v: ui.View<Event>, name: str, size: f32, color: ui.Color) {
+    v.system_symbol("icon", name, size + 6.0, size, 2u8, .Color { color })
+}
+
+priv fn button(mut v: ui.View<Event>, p: Palette, label: str, move ev: Event, primary: bool) {
+    let st = v.style(ui.Style {
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        color: .Some(if primary { rgb(0xffffff) } else { p.ink })
+        bg: .Some(if primary { rgb(0x2d62df) } else { p.surface })
+        hover_bg: .Some(if primary { rgb(0x194ebd) } else { p.hover })
+        radius: 9.0, pad: ui.Insets.xy(14.0, 8.0)
+    })
+    v.button_styled(label, label, st, move ev)
+}
+
+priv fn nav(mut v: ui.View<Event>, p: Palette, title: str, glyph: str, active: bool, move ev: Event) {
+    let style = v.style(ui.Style {
+        bg: .Some(if active { p.accent.with_alpha(0.13) } else { ui.Color.clear() })
+        hover_bg: .Some(p.hover), radius: 9.0
+    })
+    v.row(title, ui.Box { align: .Center, gap: 7.0, h: .Fixed(34.0), pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+        symbol(mut v, glyph, 15.0, p.accent)
+        v.text("label", title, font(mut v, 14.0, if active { p.accent } else { p.ink }, active))
+    }
+    v.on_click(move ev)
+    v.describe_click_label(title)
+}
+
+priv fn sidebar(s: State, mut v: ui.View<Event>, p: Palette) {
+    let cap = font(mut v, 12.0, p.dim, true)
+    v.scroll("rail", ui.Box { w: .Fixed(SIDE), h: .Fill, style: fill(mut v, p.rail, 0.0) }) { mut v =>
+        v.col("nav", ui.Box { pad: ui.Insets.xy(12.0, 20.0), gap: 3.0 }) { mut v =>
+            v.row("brand", ui.Box { align: .Center, h: .Fixed(28.0), pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
+                v.space()
+                v.text("wordmark", "Kairo", font(mut v, 17.0, p.ink, true))
+            }
+            v.rect("titlebar", ui.Box { h: .Fixed(26.0) })
+            v.text("lib", "   Bibliothek", cap)
+            for i in 0..5u64 { nav(mut v, p, NAV[i], ICONS[i], s.route == i, .Nav(i)) }
+            if s.platforms.len() > 0 {
+                v.rect("gap", ui.Box { h: .Fixed(16.0) })
+                v.text("platforms", "   Plattformen", cap)
+                for name in s.platforms {
+                    nav(mut v, p, name, "gamecontroller", s.route == 7 && s.platform == name, .System(name.clone()))
+                }
+            }
+            v.rect("gap2", ui.Box { h: .Fixed(16.0) })
+            v.text("tools", "   Verwaltung", cap)
+            for i in 5..7u64 { nav(mut v, p, NAV[i], ICONS[i], s.route == i, .Nav(i)) }
+        }
+    }
+}
+
+priv fn toolbar(s: State, mut v: ui.View<Event>, p: Palette) {
+    v.row("top", ui.Box { align: .Center, gap: 12.0, pad: ui.Insets.xy(28.0, 15.0) }) { mut v =>
+        if !s.selected.is_empty() { button(mut v, p, "Zurück", .Back, false) }
+        v.space()
+        if s.route != 5 && s.route != 6 && s.selected.is_empty() {
+            v.row("search", ui.Box { align: .Center, gap: 4.0, w: .Fixed(214.0), pad: ui.Insets.xy(7.0, 0.0), style: fill(mut v, p.surface, 10.0) }) { mut v =>
+                symbol(mut v, "magnifyingglass", 13.0, p.dim)
+                let spec = ui.FieldSpec { style: v.style(ui.Style { bg: .Some(p.surface), color: .Some(p.ink), font: ui.Font.sized(14.0, ui.FACE_REGULAR) }) }
+                v.key(.Char { ch: 102u32 }, ui.Mods { cmd: true }, .Find(v.scope_id().child("query")))
+                v.field("query", "Spiele suchen", s.query, spec) { move q => Event.Search(move q) }
+            }
+        }
+        if s.history && !s.selected.is_empty() { return }
+        if !s.busy {
+            button(mut v, p, "Ordner scannen", .Job("folder"), false)
+            button(mut v, p, "Spiel hinzufügen", .Job("import"), true)
+        } else {
+            v.text("busy", "In Arbeit …", font(mut v, 13.0, p.dim, false))
+        }
+    }
+}
+
+priv fn artwork(s: State, mut v: ui.View<Event>, p: Palette, game: Game, side: f32) {
+    let st = v.style(ui.Style {
+        bg: .Some(p.surface), radius: 14.0, corners: .Squircle
+        border_w: 1.0, border: .Some(p.hair), clip_children: true
+    })
+    for c in s.covers {
+        if c.key == game.cover {
+            v.image_styled("cover", ui.Size { w: side, h: side }, c.image, st)
+            v.describe_image(game.title)
+            return
+        }
+    }
+    v.col("empty", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: st }) { mut v =>
+        symbol(mut v, "gamecontroller", 42.0, p.dim)
+    }
+}
+
+priv fn card(s: State, mut v: ui.View<Event>, p: Palette, g: Game, side: f32) {
+    let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 15.0, fade_enter: true })
+    v.col(g.id, ui.Box { w: .Fixed(side + 12.0), gap: 5.0, pad: ui.Insets.all(6.0), style: st }) { mut v =>
+        artwork(s, mut v, p, g, side)
+        v.text_box("name", g.title, .Fixed(side), .Fixed(40.0), font(mut v, 14.0, p.ink, true))
+        v.row("info", ui.Box { align: .Center, gap: 5.0 }) { mut v =>
+            if g.favorite { symbol(mut v, "heart.fill", 11.0, rgb(0xe34963)) }
+            v.text("platform", g.platform, font(mut v, 12.0, p.dim, false))
+            v.space()
+            symbol(mut v, if g.local { "internaldrive" } else { "arrow.down.circle" }, 12.0, p.dim)
+        }
+    }
+    v.on_click(.Open(g.id.clone()))
+    v.describe_click_label(g.title)
+}
+
+priv fn grid(s: State, mut v: ui.View<Event>, p: Palette, indices: Vec<u64>, width: f32, title: str) {
+    if indices.len() == 0 { return }
+    let columns = ((width + 8.0) / 195.0).to_u64()
+    let side = ((width + 8.0) / columns.to_f32() - 20.0).min(225.0)
+    let start = if title.is_empty() { s.page * PAGE } else { 0u64 }
+    let end = limited(indices.len(), start + if title.is_empty() { PAGE } else { limited(columns, 10) })
+    v.col("section$title", ui.Box { gap: 10.0 }) { mut v =>
+        if !title.is_empty() { v.text("section-name", title, font(mut v, 20.0, p.ink, true)) }
+        let i = start
+        while i < end {
+            v.row_ix(i, ui.Box { gap: 8.0 }) { mut v =>
+                for j in i..limited(i + columns, end) { card(s, mut v, p, s.games[indices[j]], side) }
+            }
+            i += columns
+        }
+    }
+}
+
+priv fn library(s: State, mut v: ui.View<Event>, p: Palette, width: f32) {
+    let name = if s.route == 7 { s.platform } else { NAV[s.route] }
+    let home = s.route == 0 && s.query.is_empty()
+    v.row("heading", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        v.text("name", name, font(mut v, 30.0, p.ink, true))
+        v.space()
+        if !home && s.rows.len() > 1 {
+            button(mut v, p, if s.alphabetic { "Titel A–Z" } else if s.route == 2 { "Zuletzt gespielt" } else { "Neueste zuerst" }, .Sort, false)
+            if s.page > 0 { button(mut v, p, "Vorherige", .Page(s.page - 1), false) }
+            if (s.page + 1) * PAGE < s.rows.len() { button(mut v, p, "Weitere", .Page(s.page + 1), false) }
+        }
+    }
+    if s.rows.len() == 0 {
+        v.col("empty", ui.Box { align: .Center, gap: 16.0, pad: ui.Insets.xy(0.0, 100.0) }) { mut v =>
+            symbol(mut v, "square.stack.3d.up", 46.0, p.accent)
+            let none = s.games.len() == 0
+            v.text("message", if none { "Deine Bibliothek ist leer" } else { "Keine passenden Spiele" }, font(mut v, 23.0, p.ink, true))
+            if none {
+                v.text("hint", "Wähle eine Spieldatei oder durchsuche einen Ordner.", font(mut v, 15.0, p.dim, false))
+            } else { button(mut v, p, "Alle Spiele", .Nav(1), false) }
+        }
+    } else if home {
+        grid(s, mut v, p, s.recent, width, "Weiterspielen")
+        grid(s, mut v, p, s.rows, width, "Zuletzt hinzugefügt")
+        grid(s, mut v, p, s.favorites, width, "Favoriten")
+    } else {
+        grid(s, mut v, p, s.rows, width, "")
+    }
+}
+
+priv fn info(mut v: ui.View<Event>, p: Palette, label: str, value: str) {
+    v.row(label, ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+        v.text_box("label", label, .Fixed(122.0), .Fixed(22.0), font(mut v, 13.0, p.dim, false))
+        v.text_box("value", value, .Fill, .Fixed(22.0), font(mut v, 14.0, p.ink, false))
+    }
+}
+
+priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32) {
+    if s.history {
+        v.text("page", "Spielstände", font(mut v, 30.0, p.ink, true))
+        v.text("game", g.title, font(mut v, 17.0, p.dim, true))
+        if !s.busy {
+            v.row("save-actions", ui.Box { gap: 10.0 }) { mut v =>
+                button(mut v, p, "Jetzt sichern", .Job("backup"), true)
+                button(mut v, p, "Aktualisieren", .Versions, false)
+            }
+        }
+        if s.versions.len() == 0 && !s.busy { v.text("none", "Keine Sicherungen verfügbar", font(mut v, 15.0, p.dim, false)) }
+        for i in 0..s.versions.len() {
+            v.row_ix(i, ui.Box { align: .Center, pad: ui.Insets.all(14.0), gap: 12.0, style: fill(mut v, p.rail, 12.0) }) { mut v =>
+                symbol(mut v, "clock.arrow.circlepath", 18.0, p.accent)
+                v.text_box("version", s.versions[i], .Fill, .Fixed(40.0), font(mut v, 14.0, p.ink, false))
+                if !s.busy {
+                    if s.confirm == s.versions[i] {
+                        button(mut v, p, "Abbrechen", .Confirm(""), false)
+                        button(mut v, p, "Jetzt wiederherstellen", .Restore(s.versions[i].clone()), true)
+                    } else { button(mut v, p, "Wiederherstellen …", .Confirm(s.versions[i].clone()), false) }
+                }
+            }
+        }
+        return
+    }
+    let side = (width * 0.35).min(314.0)
+    v.row("detail", ui.Box { gap: 30.0 }) { mut v =>
+        artwork(s, mut v, p, g, side)
+        v.col("meta", ui.Box { gap: 13.0 }) { mut v =>
+            v.text("system", g.platform, font(mut v, 14.0, p.accent, true))
+            v.text_box("title", g.title, .Fill, .Fixed(64.0), font(mut v, 25.0, p.ink, true))
+            if !s.busy {
+                v.row("actions", ui.Box { gap: 10.0 }) { mut v =>
+                    button(mut v, p, "Spielen", .Job("play"), true)
+                    button(mut v, p, if g.favorite { "Favorit entfernen" } else { "Als Favorit" }, .Job("favorite"), false)
+                }
+            }
+            info(mut v, p, "Emulator", s.emulator)
+            info(mut v, p, "Spielzeit", g.time)
+            info(mut v, p, "Zuletzt gespielt", if g.last.is_empty() { "Noch nie" } else { g.last })
+            info(mut v, p, "Verfügbarkeit", if g.local { "Lokale Kopie" } else { "Wird beim Start kopiert" })
+            info(mut v, p, "Spielstand", g.sync)
+        }
+    }
+    if !s.busy {
+        v.row("tools", ui.Box { gap: 10.0 }) { mut v =>
+            button(mut v, p, "Spielstände", .Versions, false)
+            button(mut v, p, "Titel ändern", .Job("rename"), false)
+            button(mut v, p, "Cover wählen", .Job("cover"), false)
+            button(mut v, p, "Im Finder zeigen", .Job("reveal"), false)
+        }
+    }
+}
+
+priv fn settings(s: State, mut v: ui.View<Event>, p: Palette) {
+    let emu = s.route == 5
+    v.text("title", NAV[s.route], font(mut v, 30.0, p.ink, true))
+    v.col("preferences", ui.Box { gap: 16.0, pad: ui.Insets.all(22.0), style: fill(mut v, p.rail, 15.0) }) { mut v =>
+        symbol(mut v, if emu { "gamecontroller" } else { "icloud" }, 32.0, p.accent)
+        v.text("header", if emu { "Emulatorprofil" } else { "iCloud Drive" }, font(mut v, 20.0, p.ink, true))
+        v.text("value", if emu { s.emulator } else { s.cloud }, font(mut v, 15.0, p.dim, false))
+        if !s.busy {
+            if emu { button(mut v, p, "Anwendung wählen", .Job("emulator"), true) }
+            else { button(mut v, p, "Ordner wählen", .Job("cloud"), true) }
+        }
+    }
+    if !emu {
+        info(mut v, p, "Darstellung", if s.night { "System · Dunkel" } else { "System · Hell" })
+        info(mut v, p, "Bibliothek", "${s.games.len()} Spiele")
+    }
+}
+
+priv fn draw(s: State, mut v: ui.View<Event>) {
+    let p = palette(s.night)
+    if s.contrast { p.dim = p.ink; p.hair = p.ink.with_alpha(0.65) }
+    let width = (v.width() - SIDE - 57.0).max(400.0)
+    v.row("root", ui.Box { h: .Fill, style: fill(mut v, p.bg, 0.0) }) { mut v =>
+        if !s.history || s.selected.is_empty() { v.key(.Char { ch: 111u32 }, ui.Mods { cmd: true }, .Job("import")) }
+        v.key(.Char { ch: 44u32 }, ui.Mods { cmd: true }, .Nav(6))
+        if !s.selected.is_empty() { v.key(.Escape, ui.Mods {}, .Back) }
+        sidebar(s, mut v, p)
+        v.rect("divider", ui.Box { w: .Fixed(1.0), h: .Fill, style: fill(mut v, p.hair, 0.0) })
+        v.col("content", ui.Box { h: .Fill }) { mut v =>
+            toolbar(s, mut v, p)
+            v.scroll("body${s.route}:${s.page}:${s.selected}:${s.history}", ui.Box { h: .Fill }) { mut v =>
+                v.col("page", ui.Box { pad: ui.Insets.xy(28.0, 16.0), gap: 24.0 }) { mut v =>
+                    if !s.selected.is_empty() {
+                        for g in s.games {
+                            if g.id == s.selected { details(s, mut v, p, g, width); break }
+                        }
+                    } else if s.route == 5 || s.route == 6 { settings(s, mut v, p) }
+                    else { library(s, mut v, p, width) }
+                }
+            }
+            if !s.status.is_empty() {
+                v.row("status", ui.Box { pad: ui.Insets.xy(28.0, 11.0), style: fill(mut v, p.rail, 0.0) }) { mut v =>
+                    v.text_box("status", s.status, .Fill, .Fixed(34.0), font(mut v, 13.0, p.dim, false))
+                v.describe_live_polite()
+                }
+            }
+        }
+    }
+}
+
+priv fn limited(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+priv fn include(mut wanted: Vec<str>, key: str) {
+    if !key.is_empty() && !wanted.contains(key) { wanted.push(key.clone()) }
+}
+
+/// Blood Metal images use a rectangular clip. Apply a 32 px alpha radius
+/// once on the decoded thumbnail, never on disk or during draw.
+priv fn round_thumbnail(mut data: Vec<u8>) {
+    for y in 0..32u64 {
+        for x in 0..32u64 {
+            let dx = 31.5 - x.to_f32()
+            let dy = 31.5 - y.to_f32()
+            let r2 = dx * dx + dy * dy
+            if r2 <= 992.0 { continue }
+            let alpha = ((1056.0 - r2) / 64.0).max(0.0)
+            for row in [y, 383u64 - y] {
+                for col in [x, 383u64 - x] {
+                    let i = (row * 384 + col) * 4 + 3
+                    data[i] = (data[i].to_f32() * alpha).to_u8()
+                }
+            }
+        }
+    }
+}
+
+priv fn update_images(mut s: State, mut sh: ui.Window, mut buf8: Vec<u8>) -> bool needs { ui.WindowHost, Mac } {
+    let wanted: Vec<str> = []
+    if !s.selected.is_empty() {
+        for g in s.games { if s.selected == g.id { include(mut wanted, g.cover); break } }
+    } else if s.route == 0 && s.query.is_empty() {
+        for i in 0..limited(10, s.rows.len()) { include(mut wanted, s.games[s.rows[i]].cover) }
+        for i in 0..limited(10, s.favorites.len()) { include(mut wanted, s.games[s.favorites[i]].cover) }
+        for i in 0..limited(10, s.recent.len()) { include(mut wanted, s.games[s.recent[i]].cover) }
+    } else if s.route != 5 && s.route != 6 {
+        let start = s.page * PAGE
+        for i in start..limited(start + PAGE, s.rows.len()) { include(mut wanted, s.games[s.rows[i]].cover) }
+    }
+    let next: Vec<Cover> = []
+    let changed = false
+    for c in s.covers {
+        if wanted.contains(c.key) { next.push(Cover { key: c.key.clone(), image: c.image }) }
+        else { sh.release_image(c.image); changed = true }
+    }
+    for key in wanted {
+        let found = for c in next { if c.key == key { break true } } else { false }
+        if found { continue }
+        if pixels(key, mut buf8.slice_mut(0, 589824)) {
+            round_thumbnail(mut buf8)
+            let image = sh.upload_image(buf8.view_of(), 384, 384)
+            if !image.is_none() { next.push(Cover { key: key.clone(), image }); changed = true }
+        }
+    }
+    s.covers = move next
+    changed
+}
+
+pub fn run() -> u8 needs { ui.WindowHost, Mac } {
+    let s = State { night: dark(), contrast: host("contrast") == "1" }
+    let snapshot = host("snapshot")
+    let route = host("route")
+    let target = host("playID")
+    let mode = ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 915.0, min_h_pt: 580.0 }
+    let sh = ui.Window.open(1140.0, 740.0, "Kairo", if s.night { .Dark } else { .Light }, mode)
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    sh.core.sidebar_w = SIDE
+    let w = ui.Scene.open<Event>(512, 1140.0, 740.0)
+    if host("reduce") == "1" { w.prefer(.Reduced) }
+    let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText { advance: 8.5 }
+    let buf8 = Vec.filled(589824, 0u8)
+    let deadline = 0u64
+    loop {
+        let now = std.perf.now_ns()
+        if s.dirty || now >= deadline {
+            let rev = s.revision
+            if !s.job.is_empty() {
+                action(s.job, s.selected, s.value)
+                s.job = ""
+                s.value = ""
+            }
+            refresh(mut s)
+            if !target.is_empty() && s.games.len()>0 {
+                for game in s.games {
+                    if game.id==target {
+                        s.selected = game.id.clone()
+                        action("play",s.selected,"")
+                        s.dirty = true
+                        break
+                    }
+                }
+                target = ""
+            }
+            if !route.is_empty() && s.games.len() > 0 {
+                if route == "library" { s.route = 1 }
+                if route == "emulator" { s.route = 5 }
+                if route == "detail" || route == "history" {
+                    s.selected = s.games[0].id.clone()
+                    if route == "history" {
+                        s.history = true
+                        action("history", s.selected, "")
+                    }
+                }
+                s.dirty = true
+                route = ""
+            }
+            let night = dark()
+            if night != s.night {
+                s.night = night
+                let _ = sh.set_theme(if night { .Dark } else { .Light })
+                w.invalidate()
+            }
+            if s.dirty || s.revision != rev {
+                select_rows(mut s)
+                s.dirty = false
+                w.invalidate()
+            }
+            if update_images(mut s, mut sh, mut buf8) { w.invalidate() }
+            deadline = now + 350000000
+        }
+        let kind = w.step_with(s, mut sh, text, draw)
+        if !(kind is ui.engine.FrameKind.Idle) {
+            let _ = sh.present(mut w, kind, w.wants_frame())
+            if !snapshot.is_empty() { let _ = sh.screenshot(snapshot) }
+        }
+        let into = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
+        if !sh.poll_inputs_with(if w.wants_frame() { 8u64 } else { 350u64 }, mut into, mut w, mut s, text, draw, on_event) { break }
+    }
+    0u8
+}
