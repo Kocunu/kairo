@@ -36,3 +36,9 @@ Blood ships a Windows x86-64 archive. [Windows bootstrap](https://github.com/ano
 Upstream issue triage found [compiler evaluation memory growth](https://github.com/anomalyco/blood/issues/10866), [Windows exFAT cache behavior](https://github.com/anomalyco/blood/issues/10860) and [dependency version handling](https://github.com/anomalyco/blood/issues/10851). These are upstream reports, not locally reproduced defects. No fundamental macOS compiler blocker was required to run the tested UI.
 
 **Recommendation.** Keep pinned Blood for the first Phase 1 iteration. The native render loop, testing and SQL integration are usable. Require a Windows build spike, reproducible transaction recovery tests and compatibility checks before broad deployment. Re-evaluate the size of platform-specific code and the cost of each compiler upgrade at that gate.
+
+## Phase 1 decision
+
+Keep 0.0.25 for the next platform experiment. The direct motion dependency resolves to the same pinned upstream revision. The renderer uses View.spring with motion.SWIFT for hover, a reduced-motion preference, measured scroll position and explicit texture lifetimes. Compile-time ownership checks required an owned clone of the short date slice. Explicit comparisons removed ambiguity in the timing probe. Neither case required bypassing verification or changing toolchains.
+
+Blood still controls program entry, event handling, layout, SQL and save/session policy. The Objective-C adapters have grown to a comparable source size. Moving portable validation and catalog logic behind typed Blood interfaces is a prerequisite for an economical second platform. Keep NSURLSession and Keychain behind the macOS boundary. The [Windows probe](WINDOWS.md) and [frame trace](PERFORMANCE.md) are the next decision gates.

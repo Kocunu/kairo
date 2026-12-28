@@ -5,6 +5,12 @@ The Blood program has two entry paths. The main process owns the Metal scene and
 | Boundary | Ownership |
 |---|---|
 | src/ui.blood | German UI, message reducer, layout, filtering, texture lifecycle |
+| src/views.blood | Featured art, virtualized grid, details, gallery, packs and storage |
+| native/images.m | Background ImageIO decoding, aspect fit, swatch and mask |
+| native/catalog.m | Product catalog, NSURLSession, parsing, Keychain and variant cache |
+| native/profiles.m | Application bundle inspection and literal argument vectors |
+| native/storage.m | Content manifests, staged copies, offline pins and export |
+| native/packs.m | Receipts, folder validation and exclusive moves for SORA |
 | src/model.blood | Typed game view, polling and byte-slice FFI |
 | src/library.blood | Blood sql.sqlite.Open, bound SQL, import and per-device settings |
 | src/profile.blood | Format checks, profile data, title path mapping, optional metadata contract |
@@ -23,3 +29,11 @@ The FFI transports UTF-8 byte slices synchronously. A request returns a result l
 Under `~/Library/Application Support/Kairo`, library.sqlite contains games and prefs. A game ID is the lowercase SHA-256 digest of the cartridge bytes. Title IDs are separate and only used for emulator paths. The prefs table contains device ID, executable, cloud folder, last known sync status, active version and review flags. Artwork holds imported images. Sessions/<game-id> is a separate writable SORA root. Versions/<game-id> is immutable local history. Quarantine stores crash copies where possible. Caches/Kairo/Games under the user's Library holds disposable, verified game copies. No cleanup command removes cloud files.
 
 A clean session is timed from KAIRO_STARTED to child exit using system uptime. Time includes paused emulation. The review flag is stored before spawn. If the worker disappears or the child crashes, automatic launch is blocked until explicit recovery or backup. A crash copy is best effort. Reconcile checks hashes and parent links before selecting a save. See [storage protocol](ICLOUD_SYNC.md). Integrity checks detect accidental damage. They do not authenticate a malicious cloud writer.
+
+## Phase 1 contracts
+
+Startup creates any missing presentation table and fills absent per-game rows. Manual cover paths remain in games. Hero and logo paths live in presentation. Catalog suggestions are resolved at read time. SQLite stays local. A shared manifest accepts data fields only. Executables, profile selection, switches and absolute paths are local decisions. A custom emulator receives a verified sidecar-safe game copy in its persistent session directory. This copy is outside the cache quota.
+
+The app submits at most one worker job at a time. Its private progress file reports provider observations while a background task drains the child pipe. The UI polls this small file while busy. Image workers own immutable keys and NSData until delivery to the main queue. A synchronous FFI call copies ready RGBA bytes into a caller-owned slice. No worker retains that slice. The UI holds at most 64 textures and releases entries leaving the working set. The decoded NSCache has a 40 MiB cost target and a 48-entry target. Neither is a total process memory ceiling.
+
+Blood owns scene composition, input, filtering, SQL, session decisions and the version graph. Objective-C also implements substantial provider parsing, quota and pack rules. Keep the platform contracts under regression tests and reduce this duplication before adding another host.

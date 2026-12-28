@@ -1,6 +1,6 @@
 # Kairo
 
-**0.1.0-alpha.1 · Build 1** — macOS engineering preview for Apple Silicon.
+**0.2.0-alpha.1 · Build 2** — macOS engineering preview for Apple Silicon.
 Kairo is a German-language local game library built with Blood UI, Metal and Blood SQLite.
 There is no Kairo login, telemetry or backend. No games, BIOS, keys or saves are supplied.
 
@@ -22,13 +22,13 @@ Default tests require Python 3 and run locally without cloud access. For live ch
 
 ## Erste Schritte
 
-1. **Spiel hinzufügen** importiert eine eigene lesbare 3DS- oder CCI-Datei. **Ordner scannen** durchsucht den ausgewählten Ordner rekursiv. Identische Inhalte erhalten dieselbe ID. Beim erneuten Import aktualisiert Kairo den Quellpfad.
-2. Unter **Emulatoren** den [separaten SORA-Build](docs/EMULATORS.md) auswählen. Die reguläre SORA.app hat keinen Direktstart. Kairo startet Spiele mit einem eigenen Datenverzeichnis pro Inhalts-ID. Es übernimmt keine vorhandenen SORA-Spielstände automatisch.
-3. Eine Spielkarte öffnen. **Spielen** prüft die lokale Kopie und startet SORA. SORA mit ⌘Q beenden. Spielzeit und Sicherungen werden danach aktualisiert.
-4. **Spielstände** zeigt Sicherungen an. Vor der Wiederherstellung die Version prüfen und die Auswahl bestätigen. Bei zwei abweichenden Zweigen legt Kairo eine neue Version an und behält beide bisherigen Zweige.
-5. Optional unter **Einstellungen** einen eigenen, vertrauenswürdigen Ordner in iCloud Drive auswählen. Die Auswahl aktiviert die Übertragung regulärer Spielstände beim nächsten Abgleich. **Aktualisieren** stößt ihn manuell an. Dieser Build synchronisiert weder die lokale Bibliotheksdatenbank noch automatisch ROMs oder Savestates. Ohne ausgewählten Ordner bleiben Sicherungen lokal.
+1. Über **+** eine eigene 3DS-, CCI- oder GBA-Datei, einen Spieleordner oder eine vertrauenswürdige Mac-App hinzufügen. Kairo erkennt identische Inhalte an der Prüfsumme. Beim ersten Start bleibt die bestehende Bibliothek erhalten.
+2. Beim Import passender 3DS-Spiele ruft Kairo [Metadaten](docs/METADATA.md) und [Bilder](docs/ARTWORK.md) von GameTDB und Nintendo ab. Anbieter sehen die Produktanfrage und IP-Adresse. Spieldateien und lokale Pfade bleiben auf dem Mac. Unter **Artwork** lassen sich Alternativen und eigene Bilder auswählen. Ein optionaler SteamGridDB-Schlüssel gehört in den Schlüsselbund.
+3. Unter **Emulatoren** den [separaten SORA-Build](docs/EMULATORS.md) auswählen. **Profil** am Spiel erlaubt eigene Argumente. Für GBA wird mGBA unterstützt. **Pakete** verwaltet [entpackte Texturen und Mods](docs/MODS.md) im eigenen SORA-Verzeichnis.
+4. Über **Spielen** starten und SORA mit ⌘Q beenden. Kairo erfasst Spielzeit und sichert reguläre SORA-Spielstände. **Spielstände** zeigt Versionen, Export und Wiederherstellung. Bei zwei Zweigen eine Version zum Weiterspielen wählen. Beide bleiben erhalten.
+5. Optional unter **iCloud & Speicher** einen eigenen vertrauenswürdigen Ordner wählen. Das aktiviert den Abgleich von SORA-Sicherungen. Ein Spiel wird erst über **Speicher → In Cloud-Ordner kopieren** nach Bestätigung veröffentlicht. Auf einem zweiten Gerät denselben Ordner wählen und **Spiele einlesen** verwenden. Ein erfolgreicher Dateischreibvorgang bestätigt noch keinen Upload. Die SQLite-Datenbank, Emulatorprofile und Savestates bleiben lokal.
 
 Do not rely on this alpha as the only copy of a save. See [known limitations](docs/KNOWN_ISSUES.md),
 [architecture](docs/ARCHITECTURE.md), [iCloud](docs/ICLOUD_SYNC.md), [design](docs/UI_DESIGN.md),
 [performance](docs/PERFORMANCE.md), [Blood evaluation](docs/BLOOD_EVALUATION.md)
-and [roadmap](ROADMAP.md). No project license has been selected.
+[Windows study](docs/WINDOWS.md) and [roadmap](ROADMAP.md). No project license has been selected.
