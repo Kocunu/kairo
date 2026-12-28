@@ -62,6 +62,7 @@ pub fn refresh(mut s: State) needs { Mac } {
       "cloud" => s.cloud = f[1].clone(),
       "emulator" => s.emulator = f[1].clone(),
       "clear" => { s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
+      "resetVersions" => s.versions=[],
       "version" => s.versions.push(f[1].clone()),
       "variant" => s.variants.push(f.clone()),
       "profile" => s.profiles.push(f.clone()),

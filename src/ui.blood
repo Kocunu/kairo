@@ -54,6 +54,10 @@ priv enum Event {
     Job(str), Versions, Restore(str), Confirm(str), Find(ui.Id)
 }
 
+priv fn available(g: Game) -> bool {
+    g.local || field(g.stats,4)=="1" || field(g.stats,1)=="Lokal gespeichert"
+}
+
 priv fn select_rows(mut s: State) {
     s.rows.clear()
     s.recent.clear()
@@ -71,7 +75,7 @@ priv fn select_rows(mut s: State) {
         if s.route == 7 && s.platform != g.platform { continue }
         if s.route == 2 && g.last.is_empty() { continue }
         if s.route == 3 && !g.favorite { continue }
-        if s.route == 4 && !g.local { continue }
+        if s.route == 4 && !available(g) { continue }
         if g.favorite { s.favorites.push(i) }
         if !g.last.is_empty() { s.recent.push(i) }
         s.rows.push(i)
