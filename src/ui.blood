@@ -321,7 +321,7 @@ priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32
             }
             info(mut v, p, "Emulator", s.emulator)
             info(mut v, p, "Spielzeit", g.time)
-            info(mut v, p, "Zuletzt gespielt · UTC", if g.last.is_empty() { "Noch nie" } else { g.last })
+            info(mut v, p, "Zuletzt · UTC", if g.last.is_empty() { "Noch nie" } else { g.last })
             info(mut v, p, "Verfügbarkeit", if g.local { "Lokale Kopie" } else { "Wird beim Start kopiert" })
             info(mut v, p, "Spielstand", g.sync)
         }
