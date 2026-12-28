@@ -150,6 +150,19 @@ class Worker(unittest.TestCase):
         self.assertTrue(versions, result)
         return versions
 
+    def test_damaged_slot_cannot_advance_history(self):
+        self.worker(self.a, "import", value=self.rom)
+        self.write_save(self.a, b"healthy")
+        self.worker(self.a, "backup", self.game)
+        version, = self.history(self.a)
+        for payload in (b"", bytes(1024)):
+            self.write_save(self.a, payload)
+            (self.data(self.a) / "00000001/global").write_bytes(b"global")
+            self.assertIn("Gestoppt", self.worker(self.a, "backup", self.game))
+            self.assertEqual(self.history(self.a), [version])
+        self.worker(self.a, "restore", self.game, version)
+        self.verify_save(self.a, b"healthy")
+
     def test_local_recovery(self):
         self.worker(self.a, "import", value=self.rom)
         self.write_save(self.a, b"old")

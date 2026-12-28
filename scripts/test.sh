@@ -18,3 +18,6 @@ clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework Security -fr
 build/test-catalog
 python3 tests/phase1.py
 python3 tests/storage_session.py
+clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,saveguard}.m tests/saveguard.m -framework AppKit -o build/test-saveguard
+build/test-saveguard
+python3 tests/native_profile.py
