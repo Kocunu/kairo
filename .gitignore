@@ -14,3 +14,4 @@ build/
 *.png
 *.jpg
 .env*
+__pycache__/
