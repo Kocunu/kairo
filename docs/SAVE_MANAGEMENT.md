@@ -34,3 +34,7 @@ build/test-vault
 ```
 
 The default suite covers stable and changed trees, empty slots, shared content, account lock exclusion, settings preservation, rollback, scoped import, two offline branches, explicit conflict resolution, damaged blobs and manifests, a malformed journal and unsafe paths. The optional command `build/test-vault --icloud` creates a fresh Kairo-Test UUID directory under the signed-in user's iCloud Drive. It publishes only synthetic checkpoints and retains those files. In one local run upload acknowledgements, eviction, hydration, a second edit and rollback passed in 22.704 seconds across two isolated library roots on one Mac. No physical second device or Windows provider was involved.
+
+## External edits
+
+After successful snapshot operations the application remembers the managed runtime, profile and version locally. At startup it compares that scope's current local file map against the active manifest. A discrepancy raises a review hint. This read-only audit never prepares a cloud destination. It can observe an in-progress write. Actual preflight repeats the checks with locking and stability verification. Only the most recently watched profile per installation is audited, and only while it is still selected.

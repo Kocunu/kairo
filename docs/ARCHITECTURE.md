@@ -1,5 +1,11 @@
 # Architecture
 
+## Unified Library
+
+The existing games row remains the installation record. An idempotent additive migration adds editions and play_sessions without replacing user metadata. A title initially refers to one installation. A future explicit grouping can share editions.game. Restore compatibility always depends on the independently verified scope. An event-confirmed session and its elapsed time update are committed together where record_time is used.
+
+Blood routes requests to [runtime adapters](RUNTIMES.md), chooses a save scope and controls opt-in. The local worker owns the database and serializes its native requests. UTF-8 tab-delimited strings cross the bridge synchronously and the callee retains no caller memory. The [vault](SAVE_MANAGEMENT.md) and [library exchange](SHARING.md) have separate histories. No local SQLite file is replicated.
+
 ## Profile boundary in 0.2.1
 
 Blood resolves the per-game selection before the machine-wide default. Discovery prefers an existing installation or SORA data tree. Without either, the legacy isolated workflow remains available. A missing adapter blocks native launch. The worker rechecks the bundle, local cartridge and title before starting a child. It never imports native files into the isolated version graph. A title-specific review marker survives crashes. Manual backup after inspection can clear it. An independent lock covers preflight and postflight snapshots, with the adapter holding the same lock while running. Stock SORA does not participate, so never start it concurrently.

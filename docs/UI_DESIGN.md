@@ -1,5 +1,11 @@
 # Kairo 0.2 design review
 
+## 0.3.0
+
+Keep the featured game stable across visits. Runtime rows show platform, profile and a count when games are available. Discovery and import are distinct actions. The dedicated history view identifies the current profile, timestamp, device and integrity-managed version. Storage uses labeled amounts alongside the colored segments. Appearance, startup view, sorting, cover aspect and scale are local.
+
+The local review compared three rounds including compact light and wide dark windows, long names and five detected bundles. Early and final screenshots are local artifacts. A later review required decoded artwork previews before explicit adoption. Full accessibility and physical display coverage remain open.
+
 ## Baseline and intent
 
 The 0.1 overview repeated one of three titles, stretched the 48 px cartridge icons to hundreds of pixels and placed controls for importing files above the primary game action. Entire rows of the window remained unused. The revised hierarchy puts the active game first and treats artwork, titles and safe launch status as content. The sidebar and toolbar retain stable places for navigation and global actions.

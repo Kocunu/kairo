@@ -167,3 +167,15 @@ A second 0.3.0 build added a compact source hint for unselected 3DS entries in l
 | 10,000 | 445.66 (440.78–450.19) | 445.35 (441.05–446.16) |
 
 At 10,000 present files the worker took 75.6% less time than the first 0.3.0 build. Missing sources took 88.1% longer. The compact path also queried hints for absent files. This comparison does not isolate a cause for the regression. These measurements cover the default load only. The previous scroll and idle rows predate the change.
+
+### Build 4 after removing repeated root lookups
+
+A compact source hint needs only the supplied path. Skipping repeated application-directory resolution for this operation keeps the same lstat and provider checks. The final default worker measurement includes the local watch join, with no registered save trees in these synthetic fixtures. A registered tree adds audit work. None of the following times includes game startup or cover decoding.
+
+| Entries | Empty files present, median ms | Files missing, median ms | Search mean ms |
+| ---: | ---: | ---: | ---: |
+| 100 | 16.82 | 13.66 | 0.014 |
+| 1,000 | 36.44 | 31.88 | 0.121 |
+| 10,000 | 228.41 | 222.04 | 0.630 |
+
+The five-run ranges at 10,000 were 225.69–232.64 ms present and 216.84–228.22 ms missing. Run tests/bench.py with --only local, --only library and --only search separately.

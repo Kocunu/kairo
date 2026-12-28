@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · Build 4 · Unified Library preview
+
+- Added confirmed discovery of compatible NXNative bundles, exact-ID Switch catalog lookup, host event monitoring, separate edition rows and a play session log.
+- Added immutable folder checkpoints, transaction recovery, optional per-profile Drive reconciliation and manually shared library values.
+- Added runtime cards, a storage breakdown, appearance controls, list and wide views. Deferred detailed storage inspection for large local libraries.
+- Added support for the SORA launcher protocol. Existing adapters remain available.
+
 ## 0.2.1 · Build 3
 
 - Detect existing SORA, refresh settings on launch and show data origins per game. Retain the isolated profile as an option.

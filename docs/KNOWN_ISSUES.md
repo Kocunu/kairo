@@ -1,5 +1,13 @@
 # Known issues and open validation
 
+## 0.3.0 preview
+
+- Five installed REN bundles started on copies. One host exited 139 at shutdown. A first cold start on another took roughly three minutes. A supervised process is no guarantee of gameplay. See [session evidence](NXNATIVE.md).
+- No automatic game grouping, multi-account chooser, general savestate portability, Switch game program transfer or cross-edition conversion. Unrecognized save paths require a dedicated user-selected folder.
+- No physical second-device result. No automatic sharing of packs, mods or state slots, durable global transfer queue, storage quota estimate or live list of remote devices. Library values require manual per-category exchange. A missing provider can block a requested sync.
+- Original SORA still needs the previously validated adapter or the separately built protocol version. Pipeline stalls are intermittent. Do not remove the cache. See [SORA](SORA.md).
+- Existing settings remain German. Automatic retention and pruning are intentionally absent. Capacity is a partial managed-folder estimate. Long-running GPU use and all variants of macOS display scaling need more measurement.
+
 ## 0.2.1
 
 - Original-profile sessions need the compatible SORA-021 bridge. A matching version cannot establish state compatibility. Keep stock SORA closed during a session. Launching it separately during play can race the adapter.

@@ -1,6 +1,6 @@
 # Kairo
 
-**0.2.1 · Build 3** — macOS engineering preview for Apple Silicon.
+**0.3.0 · Build 4** — macOS engineering preview for Apple Silicon.
 Kairo is a German-language local game library built with Blood UI, Metal and Blood SQLite.
 There is no Kairo login, telemetry or backend. No games, BIOS, keys or saves are supplied.
 
@@ -24,9 +24,12 @@ Default tests require Python 3 and run locally without cloud access. For live ch
 
 1. Über **+** eine eigene 3DS-, CCI- oder GBA-Datei, einen Spieleordner oder eine vertrauenswürdige Mac-App hinzufügen. Kairo erkennt identische Inhalte an der Prüfsumme. Beim ersten Start bleibt die bestehende Bibliothek erhalten.
 2. Beim Import passender 3DS-Spiele ruft Kairo [Metadaten](docs/METADATA.md) und [Bilder](docs/ARTWORK.md) von GameTDB und Nintendo ab. Anbieter sehen die Produktanfrage und IP-Adresse. Spieldateien und lokale Pfade bleiben auf dem Mac. Unter **Artwork** lassen sich Alternativen und eigene Bilder auswählen. Ein optionaler SteamGridDB-Schlüssel gehört in den Schlüsselbund.
-3. Unter **Emulatoren** die erkannte SORA-Installation, Datenquelle und den [passenden Startadapter](docs/SORA_COMPARISON.md) prüfen. SORA vor dem Start über Kairo beenden. Im Standardprofil liest der Adapter beim Start die aktuellen Einstellungen aus SORA. Für eigene Startargumente oder das isolierte Kairo-Profil am Spiel **Profil** wählen. Ein Profilwechsel verschiebt keine Dateien.
-4. Über **Spielen** starten und SORA mit ⌘Q beenden. **SORA-Daten** zeigt die Pfade und bietet eine lokale [Sicherung](docs/SAVE_DISCOVERY.md). SORA verwaltet die Originaldaten. Die getrennten Savestate-Slots schützen vor unterschiedlichen Build-Versionen. Nur im isolierten Profil gibt es die Kairo-Versionsauswahl, Wiederherstellung und [Paketverwaltung](docs/MODS.md). Für GBA wird mGBA unterstützt.
+3. Unter **Emulatoren & Laufzeiten** die erkannte SORA-Installation, Datenquelle und den [passenden Startadapter](docs/SORA_COMPARISON.md) prüfen. SORA vor dem Start über Kairo beenden. Im Standardprofil liest der Adapter beim Start die aktuellen Einstellungen aus SORA. Für eigene Startargumente oder das isolierte Kairo-Profil am Spiel **Profil** wählen. Ein Profilwechsel verschiebt keine Dateien.
+4. Über **Spielen** starten und SORA mit ⌘Q beenden. **SORA-Daten** zeigt die Pfade und bietet eine lokale [Sicherung](docs/SAVE_DISCOVERY.md). SORA verwaltet die Originaldaten. Die getrennten Savestate-Slots schützen vor unterschiedlichen Build-Versionen. Das isolierte Profil hat eine separate Versionsauswahl und [Paketverwaltung](docs/MODS.md). Für GBA wird mGBA unterstützt.
 5. Optional unter **iCloud & Speicher** einen eigenen vertrauenswürdigen Ordner wählen. Das aktiviert den Abgleich von Sicherungen des isolierten Kairo-Profils. Ein Spiel wird erst über **Speicher → In Cloud-Ordner kopieren** nach Bestätigung veröffentlicht. Auf einem zweiten Gerät denselben Ordner wählen und **Spiele einlesen** verwenden. Ein erfolgreicher Dateischreibvorgang bestätigt noch keinen Upload. Die SQLite-Datenbank, Emulatorprofile und Savestates bleiben lokal.
+
+6. Unter **Emulatoren & Laufzeiten → NXNative → Spiele suchen** die erkannten Installationen prüfen. **Hinzufügen** verknüpft genau eine App. Beim Import kann Nintendo die öffentliche Produkt-ID und deine IP-Adresse sehen. Eigene Apps, Konfigurationen und Spieldaten bleiben lokal. Siehe [Laufzeiten](docs/RUNTIMES.md) und [NXNative](docs/NXNATIVE.md).
+7. Im Spiel unter **Sicherungen** den aktiven Stand und die Historie des Profils prüfen. Erst nach Wahl eines separaten Zielordners unter **iCloud & Speicher** und Aktivierung pro Profil synchronisiert Kairo diese [Sicherungen](docs/SAVE_MANAGEMENT.md). **Daten teilen** erlaubt die einzelne Übertragung von Titel, Spielzeit, Favorit oder Bildern. Der [Speicherbericht](docs/STORAGE.md) zeigt den belegten Platz.
 
 Do not rely on this preview as the only copy of a save. See [known limitations](docs/KNOWN_ISSUES.md),
 [architecture](docs/ARCHITECTURE.md), [iCloud](docs/ICLOUD_SYNC.md), [design](docs/UI_DESIGN.md),
