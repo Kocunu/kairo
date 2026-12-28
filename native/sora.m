@@ -113,7 +113,7 @@ NSString *KSora(NSString *root,NSArray<NSString*> *parts) {
             if([over[@"useCustomTextures"] isKindOfClass:NSNumber.class])
                 enabled=[over[@"useCustomTextures"] boolValue]?@"Aktiv laut SORA":@"In SORA deaktiviert";
         }
-        NSString *desc=KSaveGuard(root,@[@"guard",@"inspect",base,x,y]) ?: @"Keine Daten";
+        NSString *desc=KSaveGuard(root,@[@"guard",native?@"inspect":@"inspectIsolated",base,x,y]) ?: @"Keine Daten";
         return [@[desc,enabled,hasContents(mods)?@"Vorhanden":@"Nicht gefunden",
             over.count?@"Eigene Einstellungen":@"Standard",textures,mods,join(base,@"states"),
             join(join(root,@"NativeBackups"),x)] componentsJoinedByString:@"\t"];

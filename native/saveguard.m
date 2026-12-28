@@ -81,7 +81,7 @@ static NSUInteger recoveries(NSString *sora,NSString *title,NSUInteger *bad) {
 
 static NSString *summary(NSDictionary *slots,NSUInteger stock,NSUInteger adapter,NSUInteger bad,NSUInteger copies) {
     NSString *status = !slots.count ? @"Kein Ingame-Spielstand" :
-        [slots.allValues containsObject:@YES] ? @"Spieldaten vorhanden" : @"Nur Nullbytes";
+        [slots.allValues containsObject:@YES] ? @"Spieldaten vorhanden" : @"Noch kein Spielstand";
     NSString *recovery=copies ? [NSString stringWithFormat:@" · %lu SORA-Backup%@",(unsigned long)copies,copies==1?@"":@"s"] : @"";
     return [NSString stringWithFormat:@"%@ · Savestates: %lu SORA, %lu Kairo%@%@",status,
             (unsigned long)stock,(unsigned long)adapter,recovery,bad ? @" · ungeprüft" : @""];
@@ -186,7 +186,7 @@ NSString *KSaveGuard(NSString *root,NSArray<NSString *> *parts) {
         !safe(parts[2]) || !hex(parts[3],64) || !hex(parts[4],16) ||
         [parts[4] isEqual:@"0000000000000000"]) return unsafe;
     NSString *op=parts[1], *sora=parts[2], *title=parts[4].uppercaseString;
-    if (![@[@"inspect",@"before",@"after"] containsObject:op]) return unsafe;
+    if (![@[@"inspect",@"inspectIsolated",@"before",@"after"] containsObject:op]) return unsafe;
     NSString *zeros=@"00000000000000000000000000000000";
     NSString *data=join(sora,[NSString stringWithFormat:@"sdmc/Nintendo 3DS/%@/%@/title/%@/%@/data",
         zeros,zeros,[title substringToIndex:8].lowercaseString,[title substringFromIndex:8].lowercaseString]);
@@ -214,12 +214,16 @@ NSString *KSaveGuard(NSString *root,NSArray<NSString *> *parts) {
                 files[[key stringByAppendingString:@".png"]]=join(states,thumb);
         }
     }
-    if ([op isEqual:@"inspect"]) {
+    NSString *base=join(join(root,@"NativeBackups"),parts[3].lowercaseString);
+    if ([op hasPrefix:@"inspect"]) {
+        if ([op isEqual:@"inspect"]) {
+            NSString *issue=checkHistory(base,title,slots);
+            if (issue) return issue;
+        }
         NSUInteger copies=recoveries(sora,title,&bad);
         return summary(slots,stock,adapter,bad,copies);
     }
     if (bad) return @"SORA · Savestate beschädigt oder falsche Titel-ID";
-    NSString *base=join(join(root,@"NativeBackups"),parts[3].lowercaseString);
     NSString *a=sora.stringByResolvingSymlinksInPath.lowercaseString;
     NSString *b=base.stringByResolvingSymlinksInPath.lowercaseString;
     if (!safe(base) || [a isEqual:b] || [b hasPrefix:[a stringByAppendingString:@"/"]] ||

@@ -83,7 +83,7 @@ int main(void) {
     put(join(dir,@"00000001.metadata"),blob(@"synthetic format"));
     put(slot,[NSMutableData dataWithLength:90000]);
     assert([KSavePayload(dir) isEqual:@"zero"]);
-    assert([guard(root,@"inspect") containsString:@"Nullbytes"]);
+    assert([guard(root,@"inspect") containsString:@"Noch kein Spielstand"]);
     assert(!guard(root,@"before").length);
     assert(names(base).count==1);
     put(slot,blob(@"progress"));
@@ -148,8 +148,12 @@ int main(void) {
     assert([KSaveGuard(root,@[@"guard",@"before",sora,alternate,title]) containsString:@"Leere"]);
     assert(!KSaveGuard(root,@[@"guard",@"before",sora,alternate,@"0004000000000002"]).length);
     put(join(dir,@"00000001/other"),blob(@"nonempty"));
+    assert([guard(root,@"inspect") containsString:@"Leere"]);
+    assert(![guard(root,@"inspectIsolated") containsString:@"Leere"]);
     assert([guard(root,@"before") containsString:@"Leere"]);
     erase(join(dir,@"00000001"));
+    assert([guard(root,@"inspect") containsString:@"Leere"]);
+    assert(![guard(root,@"inspectIsolated") containsString:@"Leere"]);
     assert([guard(root,@"before") containsString:@"Leere"]);
     assert(names(base).count==2);
     put(slot,blob(@"progress"));
