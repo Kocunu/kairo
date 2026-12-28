@@ -2,6 +2,7 @@
 #import "cloud.h"
 #import <sys/file.h>
 #import <unistd.h>
+#import <pwd.h>
 #import <ImageIO/ImageIO.h>
 #import <os/log.h>
 
@@ -30,6 +31,10 @@ extern NSString *KPacks(NSString *,NSArray *);
 extern NSString *KCatalog(NSString *,NSString *,NSString *,NSString *);
 static NSString *pending;
 static BOOL textures;
+extern NSString *KSora(NSString *,NSArray *);
+extern NSString *KSaveGuard(NSString *,NSArray *);
+extern NSString *KSaveCompared(NSString *,NSString *);
+extern NSString *KSavePayload(NSString *);
 void KProgress(NSString *message) {
     NSString *path=NSProcessInfo.processInfo.environment[@"KAIRO_PROGRESS"];
     if (path && clean(message) && [path.stringByDeletingLastPathComponent isEqual:root()] && [path.lastPathComponent hasPrefix:@".progress-"])
@@ -119,11 +124,17 @@ uint8_t kairo_theme(void) {
     if (override.length) return [override isEqual:@"dark"];
     return [[NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua,NSAppearanceNameAqua]] isEqual:NSAppearanceNameDarkAqua];
 }
-static NSString *launch(NSString *exe,NSString *rom,NSString *dir) {
+static NSString *launch(NSString *exe,NSString *rom,NSString *dir,BOOL native,BOOL fresh) {
     NSTask *task=[NSTask new]; task.executableURL=[NSURL fileURLWithPath:exe];
     NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
     [env removeObjectForKey:@"KAIRO_PROGRESS"];
-    env[@"KAIRO_TEXTURES"]=textures?@"1":@"0"; task.environment=env;
+    [env removeObjectsForKeys:@[@"KAIRO_NATIVE_PROFILE",@"KAIRO_TEXTURES",@"KAIRO_SORA_PREFS",@"KAIRO_FRESH_SHADERS"]];
+    if(native){
+        if(fresh)env[@"KAIRO_FRESH_SHADERS"]=@"1";
+        env[@"KAIRO_NATIVE_PROFILE"]=@"1";
+        if(env[@"KAIRO_TEST_ROOT"]){ env[@"KAIRO_SORA_PREFS"]=PATH(root(),@"SORA.plist"); env[@"HOME"]=root(); env[@"CFFIXED_USER_HOME"]=root(); }
+    } else env[@"KAIRO_TEXTURES"]=textures?@"1":@"0";
+    task.environment=env;
     task.arguments=@[@"--kairo-rom",rom,@"--kairo-root",dir];
     NSPipe *pipe=NSPipe.pipe; task.standardOutput=pipe; task.standardError=NSFileHandle.fileHandleWithNullDevice;
     if (![task launchAndReturnError:NULL]) return @"";
@@ -213,6 +224,14 @@ static NSString *request(NSArray<NSString *> *parts) {
     if (IS("action")) { submit(a,b,c); return nil; }
     if (IS("root")) {
         static int fd;
+        if (NSProcessInfo.processInfo.environment[@"KAIRO_TEST_ROOT"]) {
+            struct passwd *user=getpwuid(getuid());
+            if (!user || !root().isAbsolutePath || !KSafePath(root())) return nil;
+            NSString *support=PATH([NSString stringWithUTF8String:user->pw_dir],@"Library/Application Support");
+            NSString *path=root().stringByResolvingSymlinksInPath;
+            for (NSString *live in @[support,PATH(support,@"SORA"),PATH(support,@"Kairo")])
+                if ([path caseInsensitiveCompare:live]==NSOrderedSame || (![live isEqual:support] && [path.lowercaseString hasPrefix:[live.lowercaseString stringByAppendingString:@"/"]])) return nil;
+        }
         if (!mkdirs(root())) return nil;
         fd=open(PATH(root(),@".lock").fileSystemRepresentation,O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
         return (fd>=0 && !flock(fd,LOCK_EX|LOCK_NB))?root():nil;
@@ -280,7 +299,12 @@ static NSString *request(NSArray<NSString *> *parts) {
         if (sessionFD>=0) { close(sessionFD); sessionFD=-1; }
         return nil;
     }
-    if (IS("launch")) return launch(a,b,c);
+    if (IS("launch")) return launch(a,b,c,NO,NO);
+    if (IS("nativeLaunch") || IS("freshLaunch")) return launch(a,b,c,YES,IS("freshLaunch"));
+    if (IS("sora")) return KSora(root(),parts);
+    if (IS("guard")) return KSaveGuard(root(),parts);
+    if (IS("compare")) return KSaveCompared(a,b);
+    if (IS("payload")) return KSavePayload(a);
     return @"Unbekannter Systemaufruf";
 }
 static NSData *result;

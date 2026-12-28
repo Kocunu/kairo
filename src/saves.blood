@@ -67,6 +67,12 @@ priv fn heads(all: Vec<Version>) -> Vec<str> {
 priv fn token() -> str needs { Mac } { host("uuid").replace("-","") }
 
 priv fn snapshot(dir: str,data: str,game: str,exe: str,all: Vec<Version>,merge: bool) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ let payload=host("payload\t$data")
+ if payload=="error" { return "Fehler · Spielstand nicht lesbar" }
+ if payload=="zero" || payload=="empty" {
+    if merge { return "Leere Sicherung nicht übernommen" }
+    return ""
+ }
  let id = token()[0..24].clone()
  let tmp = "$dir/../Pending/${token()}"
  let err = host("pack\t$data\t$tmp")
@@ -194,6 +200,20 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
     }
     return "Version nicht gefunden"
  }
+ if kind=="play" || kind=="backup" {
+   let head=setting("head-$game")?
+   for prior in all {
+     if prior.id==head {
+       let path="$dir/${prior.name}"
+       if host("hash\t$path")!=prior.digest { return "Fehler · Prüfsumme" }
+       let issue=host("compare\t$data\t$path")
+       if !issue.is_empty() {
+         store(review,"1")?
+         return issue
+       }
+     }
+   }
+ }
  if kind!="history" && !(kind=="restore" && !setting(review)?.is_empty()) {
    let err = snapshot(dir,data,game,exe,all,false)?
    if !err.is_empty() { return err }
@@ -248,6 +268,10 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
  if kind=="play" { "" } else { state }
 }
 
+priv fn saved(status: str) -> bool {
+ status=="Lokal gespeichert" || status=="Upload bestätigt" || status=="Upload läuft" || status=="Keine Sicherung" || status=="In iCloud-Ordner geschrieben" || status=="Zur Synchronisation vorgemerkt" || status=="Synchronisationskonflikt"
+}
+
 pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
  if !hex(g.id,64) || !hex(g.tid,16) { return "Ungültige Spiel-ID" }
  if kind!="play" && kind!="restore" && kind!="history" && kind!="backup" && kind!="export" { return "Unbekannte Aktion" }
@@ -265,7 +289,7 @@ pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> 
  }
  if host("lock\t$base")!="1" { return "Sitzung läuft oder Verzeichnis gesperrt" }
  let result = reconcile(root,g,exe,cloud,kind,value)?
- if (kind=="restore" && result.starts_with("Wiederhergestellt")) || (kind=="backup" && (result=="Lokal gespeichert" || result=="Upload bestätigt" || result=="Upload läuft" || result=="Keine Sicherung" || result=="In iCloud-Ordner geschrieben")) { store(review,"")? }
+ if (kind=="restore" && result.starts_with("Wiederhergestellt")) || (kind=="backup" && saved(result)) { store(review,"")? }
  if kind=="play" && result.is_empty() {
     let issue = prepare_profile(g.id,g.tid,base)?
     if !issue.is_empty() { return issue }
@@ -289,8 +313,9 @@ pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> 
     if !quarantine.is_empty() && quarantine!="Leer" { return "Absturz · Sicherungsfehler · $quarantine" }
     return "SORA unerwartet beendet · Keine Synchronisation"
  }
- store(review,"")?
- reconcile(root,g,exe,cloud,"backup","")?
+ let status=reconcile(root,g,exe,cloud,"backup","")?
+ if saved(status) { store(review,"")? }
+ status
 }
 
 test "reject forged version paths" {

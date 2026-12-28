@@ -93,6 +93,7 @@ pub fn prepare_profile(id: str, tid: str, _base: str) -> str needs { Mac,sql.Db 
 pub fn profile_choice(g: Record) -> str needs { Mac,sql.Db } fails { sql.Error } {
     if g.tid=="app" { return host("profile\tbundle\t${g.path}") }
     let choice = setting("profile-${g.id}")?
+    if choice=="isolated" || choice=="native" { return "" }
     if !choice.is_empty() { return setting("custom-$choice")? }
     if g.tid=="gba" {
         let path = host("profile\tmgba\t")
@@ -111,6 +112,10 @@ pub fn profile_action(kind: str,g: Record,value: str) -> str needs { Mac,sql.Db 
         store("platform-$key",platform_for(g))?
         store("profile-${g.id}",key)?
     } else {
+        if (value=="native" || value=="isolated") && g.tid.len()==16 {
+            store("profile-${g.id}",value)?
+            return "Profil gewechselt · Spielstände bleiben getrennt"
+        }
         if !value.is_empty() && setting("platform-$value")?!=platform_for(g) { return "Profil nicht kompatibel" }
         store("profile-${g.id}",value)?
     }
@@ -147,4 +152,68 @@ pub fn external_session(root: str,g: Record,profile: str) -> str needs { Mac,sql
     if result[1]!="0" { return "Anwendung unerwartet beendet" }
     let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(elapsed),sql.text(host("date")),sql.text(g.id)])?
     "Sitzung beendet · Spielstände werden vom Profil verwaltet"
+}
+
+priv fn origin_default() -> str needs { Mac,sql.Db } fails { sql.Error } {
+    let v=setting("sora-origin")?
+    if v=="native" || v=="isolated" { return v }
+    if host("sora\tinstalled")=="1" { "native" } else { "isolated" }
+}
+
+priv fn source_info() -> str needs { Mac,sql.Db } fails { sql.Error } {
+    let stock=setting("sora-app")?
+    let adapter=setting("sora-adapter")?
+    host("sora\toverview\t$stock\t$adapter")
+}
+
+priv fn native_check() -> str needs { Mac,sql.Db } fails { sql.Error } {
+    let stock=setting("sora-app")?
+    let adapter=setting("sora-adapter")?
+    host("sora\tpreflight\t$stock\t$adapter")
+}
+
+// Existing SORA owns its save tree. Never reconcile it against the isolated
+// version graph. Backups are verified and local. The emulator alone writes it.
+priv fn existing_session(g: Record,cloud: str,backup: bool,fresh: bool) -> str needs { Mac,sql.Db } fails { sql.Error } {
+    if !valid_title(g.tid) || !hex(g.id,64) { return "Ungültige Spieldaten" }
+    let source=source_info()?.split("\t")
+    let base=field(source,0)
+    let exe=field(source,3)
+    let issue=native_check()?
+    if !issue.is_empty() { return issue }
+    let review="native-review-${g.tid}"
+    if !backup && !setting(review)?.is_empty() { return "Sitzung unterbrochen · SORA-Daten prüfen und manuell sichern" }
+    let rom=""
+    if !backup {
+        let _ = host("progress\tOriginaldatei überprüfen …")
+        rom=host("sora\toriginal\t${g.path}\t${g.id}\t${g.tid}")
+        if rom.is_empty() {
+            rom=cache_path(g)
+            let err=host("storage\tstage\t$cloud\t${g.id}\t${g.path}\t$rom\t${g.tid}")
+            if !err.is_empty() { return err }
+        }
+    }
+    let pre=native_check()?
+    if !pre.is_empty() { return pre }
+    let _ = host("progress\tSORA-Spielstände und Zustände sichern …")
+    if host("lock\t$base")!="1" { return "SORA-Daten gesperrt" }
+    let before=host("guard\tbefore\t$base\t${g.id}\t${g.tid}")
+    if !before.is_empty() { return before }
+    if backup {
+        store(review,"")?
+        return "SORA geprüft · Vorhandene Daten lokal gesichert"
+    }
+    store(review,"1")?
+    let _ = host("unlock")
+    let op=if fresh { "freshLaunch" } else { "nativeLaunch" }
+    let elapsed=host("$op\t$exe\t$rom\t$base").split("\t")
+    if elapsed.len()!=2 { return "SORA-Start nicht bestätigt · Daten prüfen" }
+    let seconds=std.num.parse_i64(elapsed[0]) ?? 0
+    let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(seconds),sql.text(host("date")),sql.text(g.id)])?
+    if elapsed[1]!="0" { return "SORA unerwartet beendet · Sicherung vor dem Start bleibt erhalten" }
+    if host("lock\t$base")!="1" { return "SORA-Daten noch gesperrt" }
+    let after=host("guard\tafter\t$base\t${g.id}\t${g.tid}")
+    if !after.is_empty() { return after }
+    store(review,"")?
+    "SORA beendet · Lokale Prüfung abgeschlossen"
 }
