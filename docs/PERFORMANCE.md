@@ -119,3 +119,51 @@ After replacing per-game preference queries with one joined query, a release bui
 | 10,000 | 529.22 (520.21–550.09) | 0.255 |
 
 The first visible window took 196.37 ms. The next five took 182.13, 193.13, 177.96, 184.05 and 176.00 ms, a median of 182.13 ms. RSS measured 103.64 MiB with 0.44% idle CPU. The scan median was 5.241 ms. A local save round trip took 10.209 ms and the CPU thumbnail batch took 13.702 ms. These are isolated samples of the alpha, not end-to-end rendering measurements.
+
+## Unified Library • initial 0.3.0 build 4 comparison
+
+Paired release binaries on the same M3 Max, with temporary synthetic data only. The GUI ran at 1280×800. The idle fixture contained 100 titles with generated covers. The first launch was excluded and the following five were timed until a visible window. The UI process then settled for two seconds before a five-second CPU sample. CPU is expressed relative to one core. Other development work ran on the machine. These single observations, especially idle CPU, can vary. The earlier three-title personal-library figures use a different fixture.
+
+| Metric | 0.2.1 build 3 | Initial 0.3.0 build 4 |
+|---|---:|---:|
+| Warm launch median, ms | 170.37 | 167.70 |
+| UI idle RSS, MiB | 180.47 | 180.67 |
+| UI idle CPU | 1.74% | 0.26% |
+| Missing sources, 100 / 1,000 / 10,000, ms | 12.35 / 28.30 / 178.69 | 15.59 / 36.48 / 236.76 |
+| Present sources, 100 / 1,000 / 10,000, ms | 29.89 / 183.38 / 1,702.49 | 35.54 / 195.50 / 1,828.34 |
+
+Worker rows show the median of five loads after warmup. The fixture creates zero-byte files for the present case. That includes filesystem probes and status inspection while avoiding game contents. A separate one-second macOS sample of the initial 0.3.0 worker loading 10,000 present files found KStorage in 623 of 807 main-thread samples. Of the 807 samples, 209 involved KStatus and 194 involved KSafePath. The extra work points to deferring per-game inspection until requested, while keeping all launch and write checks. The snapshot does not isolate a cause for the difference between builds.
+
+| Build | Titles | Submission median / P95 / P99, ms | Above 60 / 120 Hz budget, of 239 | Peak UI RSS, MiB | CPU |
+|---|---:|---:|---:|---:|---:|
+| 0.2.1 | 100 | 4.246 / 8.430 / 9.455 | 0 / 19 | 264.03 | 57.82% |
+| 0.3.0 | 100 | 4.184 / 8.380 / 9.195 | 0 / 16 | 251.44 | 57.23% |
+| 0.2.1 | 1,000 | 4.221 / 8.322 / 8.466 | 0 / 9 | 255.83 | 61.29% |
+| 0.3.0 | 1,000 | 4.250 / 8.375 / 8.529 | 0 / 18 | 253.80 | 62.68% |
+| 0.2.1 | 10,000 | 4.209 / 8.369 / 8.572 | 0 / 16 | 283.83 | 69.15% |
+| 0.3.0 | 10,000 | 4.362 / 8.509 / 9.436 | 0 / 14 | 279.48 | 66.36% |
+
+Each scroll row covers one 240-submission run with synthetic wheel events. The intervals measure UI submissions. Actual display drops, compositor pacing, GPU allocation and long-session growth remain unmeasured by this probe.
+
+Repeat from the project root for each binary with APP set to its executable.
+
+```sh
+python3 tests/frames.py --app "$APP" --games 100 --idle
+for count in 100 1000 10000; do
+    python3 tests/frames.py --app "$APP" --games "$count"
+done
+python3 tests/bench.py --app "$APP" --only library
+python3 tests/bench.py --app "$APP" --only local
+```
+
+### Follow-up on deferred storage inspection
+
+A second 0.3.0 build added a compact source hint for unselected 3DS entries in libraries above 80 games, when the cartridge cloud folder and pinned folder are absent. Explicit storage requests still perform full inspection. The same worker fixtures on this build yielded the following five-run medians and ranges in milliseconds.
+
+| Entries | Files present | Sources missing |
+|---:|---:|---:|
+| 100 | 17.51 (16.95–20.25) | 16.83 (16.67–17.32) |
+| 1,000 | 55.62 (55.38–57.27) | 57.78 (55.22–58.04) |
+| 10,000 | 445.66 (440.78–450.19) | 445.35 (441.05–446.16) |
+
+At 10,000 present files the worker took 75.6% less time than the first 0.3.0 build. Missing sources took 88.1% longer. The compact path also queried hints for absent files. This comparison does not isolate a cause for the regression. These measurements cover the default load only. The previous scroll and idle rows predate the change.
