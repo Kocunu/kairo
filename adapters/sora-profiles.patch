@@ -1,0 +1,292 @@
+From 33fb500e38e65ffbf777afd52cfa56c4563687a1 Mon Sep 17 00:00:00 2001
+From: Kocunu <Kocunu@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:59:45 +0100
+Subject: [PATCH] feat(mac): derive a dedicated native launch profile from
+ current SORA preferences
+
+---
+ src/azahar_fuji_mac/CMakeLists.txt            |  4 +-
+ src/azahar_fuji_mac/FujiBridge.mm             | 31 ++++---
+ src/azahar_fuji_mac/Info.plist.in             |  2 +
+ src/azahar_fuji_mac/Swift/AzaharFujiApp.swift | 88 +++++++++++++++++++
+ .../Swift/GameInspectorSheet.swift            |  2 +-
+ src/azahar_fuji_mac/Swift/LibraryView.swift   |  2 +
+ src/azahar_fuji_mac/Swift/SoraGallery.swift   | 14 +--
+ src/azahar_fuji_mac/Swift/SoraStates.swift    | 20 +++--
+ tools/sora/build.sh                           |  4 +-
+ 9 files changed, 137 insertions(+), 30 deletions(-)
+
+diff --git a/src/azahar_fuji_mac/CMakeLists.txt b/src/azahar_fuji_mac/CMakeLists.txt
+index 60d0aa3..7c69316 100644
+--- a/src/azahar_fuji_mac/CMakeLists.txt
++++ b/src/azahar_fuji_mac/CMakeLists.txt
+@@ -163,3 +163,3 @@ set_target_properties(azahar_fuji_native PROPERTIES
+     MACOSX_BUNDLE_BUNDLE_NAME "SORA"
+-    MACOSX_BUNDLE_GUI_IDENTIFIER "com.kocunu.sora.kairo"
++    MACOSX_BUNDLE_GUI_IDENTIFIER "com.kocunu.sora.kairo.native"
+     MACOSX_BUNDLE_BUNDLE_VERSION "16"
+@@ -218,3 +218,3 @@ add_custom_command(TARGET azahar_fuji_native POST_BUILD
+         "-DAPP_BUNDLE=$<TARGET_BUNDLE_DIR:azahar_fuji_native>"
+-        "-DDEST_BUNDLE=${CMAKE_BINARY_DIR}/bundle/SORA.app"
++        "-DDEST_BUNDLE=${CMAKE_BINARY_DIR}/bundle/SORA-021.app"
+         "-DEXEC_NAME=SORA"
+diff --git a/src/azahar_fuji_mac/FujiBridge.mm b/src/azahar_fuji_mac/FujiBridge.mm
+index 957c88d..f1f94ba 100644
+--- a/src/azahar_fuji_mac/FujiBridge.mm
++++ b/src/azahar_fuji_mac/FujiBridge.mm
+@@ -6,4 +6,2 @@
+ #include <algorithm>
+-#include <fcntl.h>
+-#include <sys/file.h>
+ #include "core/savestate.h"
+@@ -2405,10 +2403,24 @@ - (void)initializeCoreAtRoot:(NSURL*)root {
+     }
+-    // Keep an exclusive lock until process exit, including engine shutdown.
+     const std::string user_dir = std::string(root.fileSystemRepresentation) + "/";
+-    const int lockFD = open((user_dir + ".sora-session.lock").c_str(),
+-                            O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+-    if (lockFD < 0 || flock(lockFD, LOCK_EX | LOCK_NB) != 0) {
+-        exit(75);
+-    }
+     FileUtil::SetUserPath(user_dir);
++    NSDictionary* environment = NSProcessInfo.processInfo.environment;
++    if ([environment[@"KAIRO_NATIVE_PROFILE"] isEqualToString:@"1"]) {
++        auto redirect = [](FileUtil::UserPath kind, const std::string& path) {
++            FileUtil::UpdateUserPath(kind, path);
++            if (FileUtil::GetUserPath(kind) != path + "/") {
++                std::exit(66);
++            }
++        };
++        redirect(FileUtil::UserPath::StatesDir, user_dir + "KairoStates");
++        if ([environment[@"KAIRO_FRESH_SHADERS"] isEqualToString:@"1"]) {
++            NSString* home = environment[@"KAIRO_TEST_ROOT"] ?: NSHomeDirectory();
++            NSString* cache = [home stringByAppendingPathComponent:@"Library/Caches/Kairo"];
++            NSString* session = [cache stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
++            if (![NSFileManager.defaultManager createDirectoryAtPath:session
++                  withIntermediateDirectories:YES attributes:nil error:nil]) {
++                std::exit(66);
++            }
++            redirect(FileUtil::UserPath::ShaderDir, session.fileSystemRepresentation);
++        }
++    }
+     if (FileUtil::GetUserPath(FileUtil::UserPath::UserDir) != user_dir ||
+@@ -2685,5 +2697,2 @@ - (BOOL)startGameAtPath:(NSString*)path
+         launch_program_id != 0 ? LoadPerGameOverridesFromDefaults(launch_program_id) : nil;
+-    if (launch_overrides && [NSProcessInfo.processInfo.environment[@"KAIRO_TEXTURES"] isEqualToString:@"1"]) {
+-        launch_overrides.useCustomTextures = @YES;
+-    }
+     if (launch_overrides && !launch_overrides.hasAnyOverride) {
+diff --git a/src/azahar_fuji_mac/Info.plist.in b/src/azahar_fuji_mac/Info.plist.in
+index 3fad847..fff24fa 100644
+--- a/src/azahar_fuji_mac/Info.plist.in
++++ b/src/azahar_fuji_mac/Info.plist.in
+@@ -4,2 +4,4 @@
+ <dict>
++    <key>KairoProfileProtocol</key>
++    <integer>1</integer>
+     <key>CFBundleDevelopmentRegion</key>
+diff --git a/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift b/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
+index 1d5274d..358b87c 100644
+--- a/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
++++ b/src/azahar_fuji_mac/Swift/AzaharFujiApp.swift
+@@ -199,3 +199,91 @@ private struct MainContentView: View {
+
++// Populate a dedicated per-launch domain before SwiftUI creates any @AppStorage,
++// SettingsStore or core singleton. The installed and isolated domains are read-only.
+ @main
++enum KairoProfileLaunch {
++    private static let identifier = "com.kocunu.sora.kairo.native"
++    private static let stock = "com.kocunu.sora"
++
++    private static func settings(_ key: String) -> Bool {
++        if key.hasPrefix("fuji.") { return !key.hasPrefix("fuji.library.") }
++        if key.hasPrefix("Sora") || key.hasPrefix("NSWindow Frame sora") { return true }
++        guard key.hasPrefix("sora.") else { return false }
++        let history = ["sora.added", "sora.collections", "sora.commandHistory", "sora.favorites",
++                       "sora.knownROMs", "sora.last.", "sora.play.", "sora.runs", "sora.sessions.",
++                       "sora.undo.", "sora.state."]
++        return !history.contains { key.hasPrefix($0) }
++    }
++
++    @MainActor static func main() {
++        let env = ProcessInfo.processInfo.environment
++        guard env["KAIRO_NATIVE_PROFILE"] == "1", Bundle.main.bundleIdentifier == identifier else {
++            exit(64)
++        }
++        let root = KairoLaunch.root.standardizedFileURL
++        // HOME and CFFIXED_USER_HOME can both be overridden in a worker test.
++        guard let home = getpwuid(getuid())?.pointee.pw_dir else { exit(66) }
++        let live = URL(fileURLWithPath: String(cString: home), isDirectory: true)
++            .appendingPathComponent("Library/Application Support/SORA", isDirectory: true)
++        let fm = FileManager.default
++        var directory: ObjCBool = false
++        guard fm.fileExists(atPath: root.path, isDirectory: &directory), directory.boolValue,
++              root.path == root.resolvingSymlinksInPath().path else { exit(66) }
++
++        let source: [String: Any]
++        if let test = env["KAIRO_TEST_ROOT"] {
++            guard test.hasPrefix("/"), test != "/",
++                  root.path.caseInsensitiveCompare(live.resolvingSymlinksInPath().path) != .orderedSame,
++                  root.path == URL(fileURLWithPath: test, isDirectory: true)
++                    .appendingPathComponent("SORA").standardizedFileURL.path,
++                  let file = env["KAIRO_SORA_PREFS"],
++                  file == (test as NSString).appendingPathComponent("SORA.plist"),
++                  let attributes = try? fm.attributesOfItem(atPath: file),
++                  attributes[.type] as? FileAttributeType == .typeRegular,
++                  let input = try? Data(contentsOf: URL(fileURLWithPath: file)),
++                  let fixture = try? PropertyListSerialization.propertyList(
++                    from: input, options: [], format: nil) as? [String: Any] else { exit(66) }
++            source = fixture
++        } else {
++            guard env["KAIRO_SORA_PREFS"] == nil, root.path == live.path else { exit(66) }
++            guard NSRunningApplication.runningApplications(withBundleIdentifier: stock).isEmpty else {
++                exit(75)
++            }
++            guard let preferences = UserDefaults.standard.persistentDomain(forName: stock) else {
++                exit(66)
++            }
++            source = preferences
++        }
++
++        // Hold the descriptor until process exit, including engine shutdown.
++        let fd = open(root.appendingPathComponent(".sora-session.lock").path,
++                      O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
++        guard fd >= 0, flock(fd, LOCK_EX | LOCK_NB) == 0 else { exit(75) }
++
++        // Native SORA slot headers are build-specific. Never target its states/.
++        let slots = root.appendingPathComponent("KairoStates")
++        if !fm.fileExists(atPath: slots.path) {
++            do { try fm.createDirectory(at: slots, withIntermediateDirectories: false) }
++            catch { exit(66) }
++        }
++        guard slots.path == slots.resolvingSymlinksInPath().path,
++              let files = try? fm.contentsOfDirectory(at: slots, includingPropertiesForKeys: nil)
++        else { exit(66) }
++        for file in files {
++            guard let attrs = try? fm.attributesOfItem(atPath: file.path),
++                  attrs[.type] as? FileAttributeType == .typeRegular,
++                  attrs[.referenceCount] as? Int == 1 else { exit(66) }
++        }
++        var snapshot = source.filter { settings($0.key) }
++        snapshot["fuji.library.didAttemptQtConfigImport"] = true
++        snapshot["fuji.library.includeInstalled"] = false
++        let defaults = UserDefaults.standard
++        // Replace rather than merge so a removed mapping falls back to SORA defaults.
++        defaults.setPersistentDomain(snapshot, forName: identifier)
++        guard defaults.persistentDomain(forName: identifier) as NSDictionary? == snapshot as NSDictionary else {
++            exit(74)
++        }
++        AzaharFujiApp.main()
++    }
++}
++
+ struct AzaharFujiApp: App {
+diff --git a/src/azahar_fuji_mac/Swift/GameInspectorSheet.swift b/src/azahar_fuji_mac/Swift/GameInspectorSheet.swift
+index be8ea73..b8591f0 100644
+--- a/src/azahar_fuji_mac/Swift/GameInspectorSheet.swift
++++ b/src/azahar_fuji_mac/Swift/GameInspectorSheet.swift
+@@ -1412,3 +1412,3 @@ struct GameInspectorSheet: View {
+         let preview = url.appendingPathExtension("png")
+-        let defaults = UserDefaults.standard
++        let defaults = SoraStates.slotDefaults
+         let name = defaults.string(forKey: key + ".name") ?? ""
+diff --git a/src/azahar_fuji_mac/Swift/LibraryView.swift b/src/azahar_fuji_mac/Swift/LibraryView.swift
+index 775d764..4e8f1c8 100644
+--- a/src/azahar_fuji_mac/Swift/LibraryView.swift
++++ b/src/azahar_fuji_mac/Swift/LibraryView.swift
+@@ -99,2 +99,3 @@ final class LibraryStore: ObservableObject {
+     func offerFolderImport() -> Bool {
++        if ProcessInfo.processInfo.environment["KAIRO_NATIVE_PROFILE"] == "1" { return false }
+         let defaults = UserDefaults.standard
+@@ -204,2 +205,3 @@ final class LibraryStore: ObservableObject {
+     func refresh() {
++        if ProcessInfo.processInfo.environment["KAIRO_NATIVE_PROFILE"] == "1" { return }
+         if isScanning || FujiCoreController.shared().isRunning() {
+diff --git a/src/azahar_fuji_mac/Swift/SoraGallery.swift b/src/azahar_fuji_mac/Swift/SoraGallery.swift
+index e5641a5..3a2f264 100644
+--- a/src/azahar_fuji_mac/Swift/SoraGallery.swift
++++ b/src/azahar_fuji_mac/Swift/SoraGallery.swift
+@@ -38,3 +38,3 @@ private struct GalleryState: Identifiable, Sendable {
+             let key = SoraStates.metadata(id, slot)
+-            let defaults = UserDefaults.standard
++            let defaults = SoraStates.slotDefaults
+             return GalleryState(titleID: id, slot: slot,
+@@ -173,4 +173,4 @@ struct SoraGallery: View {
+                 guard verify(state) else { return }
+-                UserDefaults.standard.set(String(name.prefix(200)), forKey: state.key + ".name")
+-                UserDefaults.standard.set(String(note.prefix(200)), forKey: state.key + ".note")
++                SoraStates.slotDefaults.set(String(name.prefix(200)), forKey: state.key + ".name")
++                SoraStates.slotDefaults.set(String(note.prefix(200)), forKey: state.key + ".note")
+                 reload()
+@@ -226,3 +226,3 @@ struct SoraGallery: View {
+                             guard verify(state) else { return }
+-                            UserDefaults.standard.set(!state.pinned, forKey: state.key + ".pin")
++                            SoraStates.slotDefaults.set(!state.pinned, forKey: state.key + ".pin")
+                             reload()
+@@ -287,3 +287,3 @@ struct SoraGallery: View {
+             return !fm.fileExists(atPath:url.path) && !fm.fileExists(atPath:url.appendingPathExtension("png").path)
+-                && !UserDefaults.standard.bool(forKey:SoraStates.metadata(id,n)+".pin")
++                && !SoraStates.slotDefaults.bool(forKey:SoraStates.metadata(id,n)+".pin")
+         }) else { message = tr("Kein freier Platz.","No empty slot."); return }
+@@ -331,6 +331,6 @@ struct SoraGallery: View {
+     private func trash(_ state: GalleryState) {
+-        guard verify(state), !UserDefaults.standard.bool(forKey: state.key + ".pin") else { return }
++        guard verify(state), !SoraStates.slotDefaults.bool(forKey: state.key + ".pin") else { return }
+         do {
+             try FileManager.default.trashItem(at: state.url, resultingItemURL: nil)
+-            for suffix in [".name", ".note", ".pin"] { UserDefaults.standard.removeObject(forKey: state.key + suffix) }
++            for suffix in [".name", ".note", ".pin"] { SoraStates.slotDefaults.removeObject(forKey: state.key + suffix) }
+             if GalleryState.isRegularFile(state.preview) {
+diff --git a/src/azahar_fuji_mac/Swift/SoraStates.swift b/src/azahar_fuji_mac/Swift/SoraStates.swift
+index a5caad8..5dfdf69 100644
+--- a/src/azahar_fuji_mac/Swift/SoraStates.swift
++++ b/src/azahar_fuji_mac/Swift/SoraStates.swift
+@@ -22,3 +22,9 @@ final class SoraStates: ObservableObject {
+     }
+-    static let directory = KairoLaunch.root.appending(path: "states")
++    // Pins, names and notes belong to these slots, independent of the launch snapshot.
++    static let slotDefaults: UserDefaults = {
++        if ProcessInfo.processInfo.environment["KAIRO_TEST_ROOT"] != nil { return .standard }
++        guard let suite = UserDefaults(suiteName: "com.kocunu.sora.kairo.slots") else { exit(74) }
++        return suite
++    }()
++    static let directory = KairoLaunch.root.appending(path: "KairoStates")
+     static func url(_ id: UInt64, _ slot: Int) -> URL {
+@@ -58,3 +64,3 @@ final class SoraStates: ObservableObject {
+         if load && !exists { report(de ? "Platz ist leer" : "Slot is empty"); return }
+-        if !load && exists && UserDefaults.standard.bool(forKey: key + ".pin") {
++        if !load && exists && SoraStates.slotDefaults.bool(forKey: key + ".pin") {
+             report(de ? "Platz geschützt" : "Slot is pinned")
+@@ -130,6 +136,6 @@ private struct StateRow: View {
+     var key: String { SoraStates.metadata(id, slot) }
+-    var pinned: Bool { UserDefaults.standard.bool(forKey: key + ".pin") }
++    var pinned: Bool { SoraStates.slotDefaults.bool(forKey: key + ".pin") }
+     func field(_ suffix: String) -> Binding<String> {
+-        Binding(get: { UserDefaults.standard.string(forKey: key + suffix) ?? "" },
+-                set: { UserDefaults.standard.set(String($0.prefix(200)), forKey: key + suffix); store.revision += 1 })
++        Binding(get: { SoraStates.slotDefaults.string(forKey: key + suffix) ?? "" },
++                set: { SoraStates.slotDefaults.set(String($0.prefix(200)), forKey: key + suffix); store.revision += 1 })
+     }
+@@ -150,3 +156,3 @@ private struct StateRow: View {
+                     Button {
+-                        UserDefaults.standard.set(!pinned, forKey: key + ".pin")
++                        SoraStates.slotDefaults.set(!pinned, forKey: key + ".pin")
+                         store.revision += 1
+@@ -174,3 +180,3 @@ private struct StateRow: View {
+                     try? FileManager.default.removeItem(at: file.appendingPathExtension("png"))
+-                    for suffix in [".name", ".note", ".pin"] { UserDefaults.standard.removeObject(forKey: key + suffix) }
++                    for suffix in [".name", ".note", ".pin"] { SoraStates.slotDefaults.removeObject(forKey: key + suffix) }
+                     store.revision += 1
+diff --git a/tools/sora/build.sh b/tools/sora/build.sh
+index a7e130d..43cf389 100755
+--- a/tools/sora/build.sh
++++ b/tools/sora/build.sh
+@@ -18,6 +18,6 @@ cmake -S . -B "$build_dir" -G Ninja \
+ cmake --build "$build_dir" --parallel "${SORA_JOBS:-12}" --target azahar_fuji_native
+-app="$build_dir/bundle/SORA.app"
++app="$build_dir/bundle/SORA-021.app"
+ codesign --verify --strict --deep "$app"
+ lipo -verify_arch arm64 "$app/Contents/MacOS/SORA"
+-[[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == com.kocunu.sora.kairo ]]
++[[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == com.kocunu.sora.kairo.native ]]
+ if otool -L "$app/Contents/MacOS/SORA" | grep -Eq '/(opt/homebrew|usr/local)/'; then
