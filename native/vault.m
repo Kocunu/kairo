@@ -424,6 +424,13 @@ static NSString *run(NSString *root,NSArray *p,NSDictionary *scope,NSString *bas
         if (!digest(active) || !all[active]) return incomplete;
     }
     BOOL interrupted=[FM fileExistsAtPath:journal];
+    if ([op isEqual:@"audit"]) {
+        if (interrupted) return @"Wiederherstellung prüfen";
+        if (!active) return nil;
+        NSDictionary *live=tree(data);
+        if (!live) return unsafe;
+        return [live isEqual:all[active][@"files"]] ? nil : @"Lokale Änderungen · Sicherung prüfen";
+    }
     if ([op isEqual:@"status"]) {
         if (interrupted) return @"Wiederherstellung prüfen";
         if (tips(all).count>1) return conflict;
@@ -530,7 +537,7 @@ NSString *KVault(NSString *root,NSArray<NSString *> *parts) {
     if ((parts.count!=10 && parts.count!=11) || ![parts[0] isEqual:@"vault"] || !digest(parts[2]) ||
         !clean(root) || !local(root) || !clean(parts[7]) || !local(parts[7])) return unsafe;
     NSString *op=parts[1], *data=parts[7], *cloud=parts[8];
-    if (![@[@"before",@"after",@"backup",@"sync",@"restore",@"export",@"import",@"history",@"status"]
+    if (![@[@"before",@"after",@"backup",@"sync",@"restore",@"export",@"import",@"history",@"status",@"audit"]
         containsObject:op]) return @"Unbekannte Sicherungsaktion";
     for (NSUInteger i=3;i<=6;i++) if (!token(parts[i])) return @"Spielprofil nicht eindeutig";
     NSString *edition=parts.count==11 ? parts[10] : parts[2];
@@ -544,7 +551,7 @@ NSString *KVault(NSString *root,NSArray<NSString *> *parts) {
         (remote && (!clean(cloud) || !clean(remote) || overlap(cloud,root) || overlap(cloud,data)))) return unsafe;
     NSString *leaf=data.lastPathComponent.lowercaseString;
     BOOL nx=[leaf isEqual:@"save"] || [leaf hasPrefix:@"save_user"];
-    BOOL reading=[@[@"status",@"history",@"export"] containsObject:op];
+    BOOL reading=[@[@"status",@"history",@"export",@"audit"] containsObject:op];
     if (!reading && nx && [FM fileExistsAtPath:data.stringByDeletingLastPathComponent]) {
         NSString *path=[data stringByAppendingString:@".lock"];
         if (!clean(path)) return unsafe;

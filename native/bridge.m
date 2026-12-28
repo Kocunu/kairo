@@ -182,6 +182,7 @@ static NSString *request(NSArray<NSString *> *parts) {
     if (IS("nx")) return KNX(root(),parts);
     if (IS("share")) return KShare(root(),parts) ?: @"";
     if (IS("vault")) return KVault(root(),parts);
+    if (IS("system") && [a isEqual:@"hint"]) return KSystem(@"",parts);
     if (IS("overlap") || IS("system") || IS("idle") || IS("versionKey") || IS("appVersion") || IS("dedicated")) return KSystem(root(),parts);
     if (IS("catalog")) return KCatalog(root(),a,b,c);
     if (IS("packs")) {

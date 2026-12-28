@@ -119,6 +119,8 @@ class NativeScope(unittest.TestCase):
         inventory=set(folder.rglob("*"))
         f.run_worker("pause","","1")
         f.slot.write_bytes(b"external edit")
+        self.assertIn("Lokale Änderungen",f.run_worker("load",""))
+        self.assertEqual(inventory,set(folder.rglob("*")))
         f.run_worker("vault-backup")
         self.assertEqual(inventory,set(folder.rglob("*")))
         f.slot.write_bytes(bytes(1024))

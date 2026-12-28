@@ -85,13 +85,17 @@ priv fn vault_call(g: Record,t: SaveProfile,op: str,value: str) -> str needs { M
  if t.path.is_empty() || t.version.is_empty() { return "Kein geprüfter Speicherordner" }
  let device=setting("device")?
  let active=setting("allow-${g.id}-${t.runtime}-${t.profile}")?=="1"
- let cloud=if active && setting("paused")?!="1" { setting("vault-folder")? } else { "" }
+ let cloud=if op!="audit" && active && setting("paused")?!="1" { setting("vault-folder")? } else { "" }
  if !cloud.is_empty() && t.runtime=="nxnative" {
    let row=host("nx\tresolve\t${g.id}").split("\t")
    if field(row,11)!="0" { return "REN-Synchronisation prüfen · Doppelten Abgleich vermeiden" }
  }
  let scope=if t.scope.is_empty() { g.id.clone() } else { t.scope.clone() }
- host("vault\t$op\t$scope\t${t.runtime}\t${t.version}\t${t.profile}\t$device\t${t.path}\t$cloud\t$value\t${g.tid}")
+ let result=host("vault\t$op\t$scope\t${t.runtime}\t${t.version}\t${t.profile}\t$device\t${t.path}\t$cloud\t$value\t${g.tid}")
+ if result.is_empty() && (op=="backup" || op=="before" || op=="after" || op=="sync" || op=="restore" || op=="import") {
+    store("watch-${g.id}","${t.runtime}/${t.profile}/${t.version}")?
+ }
+ result
 }
 
 priv fn nx_session(root: str,g: Record) -> str needs { Mac,sql.Db } fails { sql.Error } {
