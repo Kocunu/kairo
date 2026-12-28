@@ -1,0 +1,16 @@
+build/
+.tools/
+.blood/
+.DS_Store
+*.app/
+*.nds
+*.gba
+*.rom
+*.bin
+*.sav
+*.state
+*.db*
+*.sqlite*
+*.png
+*.jpg
+.env*
