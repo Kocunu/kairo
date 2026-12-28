@@ -11,6 +11,13 @@ pub struct Game {
  pub sync: str
  pub favorite: bool
  pub local: bool
+ pub hero: str = ""
+ pub logo: str = ""
+ pub chosen: str = ""
+ pub tid: str = ""
+ pub meta: Vec<str> = []
+ pub stats: Vec<str> = []
+ pub packs: Vec<str> = []
 }
 
 pub extern service Mac {
@@ -35,10 +42,17 @@ pub fn pixels(key: str, mut data: [u8]) -> bool needs { Mac } {
 pub fn action(kind: str,id: str,value: str) needs { Mac } {
  let _ = host("action\t$kind\t$id\t$value")
 }
+pub fn field(row: Vec<str>, i: u64) -> str {
+ if i>=row.len() || row[i]=="." { return "" }
+ row[i].clone()
+}
 pub fn refresh(mut s: State) needs { Mac } {
  let update = host("poll")
  if update.is_empty() { return }
  s.revision += 1
+ let meta: Vec<str> = []
+ let stats: Vec<str> = []
+ let packs: Vec<str> = []
  for line in update.lines() {
     let f = line.split("\t")
     if f.len() < 2 { continue }
@@ -47,10 +61,16 @@ pub fn refresh(mut s: State) needs { Mac } {
       "busy" => { s.status = f[1].clone(); s.busy = true },
       "cloud" => s.cloud = f[1].clone(),
       "emulator" => s.emulator = f[1].clone(),
-      "clear" => { s.games = []; s.versions = [] },
+      "clear" => { s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
       "version" => s.versions.push(f[1].clone()),
-      "game" => if f.len() == 11 {
-        s.games.push(Game { id: f[1].clone(), title: f[2].clone(), platform: f[3].clone(), cover: f[4].clone(), path: f[5].clone(), last: f[6].clone(), time: f[7].clone(), sync: f[8].clone(), favorite: f[9]=="1", local: f[10]=="1" })
+      "variant" => s.variants.push(f.clone()),
+      "profile" => s.profiles.push(f.clone()),
+      "totals" => s.totals=f.clone(),
+      "meta" => meta=f.clone(),
+      "stats" => stats=f.clone(),
+      "packs" => packs=f.clone(),
+      "game" => if f.len() >= 11 {
+        s.games.push(Game { id: f[1].clone(), title: f[2].clone(), platform: f[3].clone(), cover: f[4].clone(), path: f[5].clone(), last: f[6].clone(), time: f[7].clone(), sync: f[8].clone(), favorite: f[9]=="1", local: f[10]=="1",hero:field(f,11),logo:field(f,12),chosen:field(f,13),tid:field(f,14),meta:meta.clone(),stats:stats.clone(),packs:packs.clone() })
       },
       _ => (),
     }

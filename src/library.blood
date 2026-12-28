@@ -10,6 +10,9 @@ pub struct Record {
  pub favorite: i64
  pub tid: str
  pub sync: str
+ pub hero: str
+ pub logo: str
+ pub chosen: str
 }
 
 pub fn worker(kind: str,id: str,value: str) -> u8 needs { Mac,std.sys.Clock,std.sys.Fs,std.sys.Stdio } {
@@ -31,18 +34,30 @@ pub fn safe(value: str) -> bool {
  !value.contains("\t") && !value.contains("\n") && !value.contains("\r")
 }
 priv fn add(root: str,path: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
- if !safe(path) || !path.starts_with("/") || !supported(path) { return "Nur .3ds und .cci werden unterstützt" }
+ let app = std.text.lower(path).ends_with(".app")
+ let gba = std.text.lower(path).ends_with(".gba")
+ if !safe(path) || !path.starts_with("/") || !(supported(path) || gba || app) { return "Dateiformat nicht unterstützt" }
  let err = host("fetch\t$path")
  if !err.is_empty() { return err }
- let digest = host("hash\t$path")
+ let input = if app { host("profile\tbundle\t$path") } else { path.clone() }
+ if app && input.contains("|") { return "Ungültiger Anwendungspfad" }
+ let digest = host("hash\t$input")
  if digest.len()!=64 { return "Datei nicht lesbar" }
  let _ = host("mkdir\t$root/Artwork")
  let icon = "$root/Artwork/$digest.png"
- let tid = host("rom\t$path\t$icon")
- if tid.len()!=16 { return "Ungültiger 3DS-Header" }
+ let tid = if app { "app" } else if gba { "gba" } else { host("rom\t$path\t$icon") }
+ if !app && !gba && tid.len()!=16 { return "Ungültiger 3DS-Header" }
  let title = host("name\t$path")
+ if tid.len()==16 {
+    let _ = host("progress\tMetadaten und Artwork laden …")
+    let _ = host("catalog\t$tid\tfetch\t$path")
+    let info = host("catalog\t$tid\tinfo\t").split("\t")
+    if info.len()>=11 && !info[0].is_empty() { title=info[0].clone() }
+ }
  let existing = sql.scalar<i64>("SELECT COUNT(*) FROM games WHERE id=?",[sql.text(digest)])?
  if existing>0 {
+   let previous = sql.scalar<str>("SELECT tid FROM games WHERE id=?",[sql.text(digest)])?
+   if previous!=tid || app { return "Bereits vorhanden" }
    let _ = sql.exec("UPDATE games SET path=? WHERE id=?",[sql.text(path),sql.text(digest)])?
    return "Bereits vorhanden"
  }
@@ -55,9 +70,35 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  if !safe(value) || !safe(id) { return "Ungültige Eingabe" }
  match kind {
  "load" => return "",
+ "batch" => {
+    for key in value.split(",") {
+        let _ = sql.exec("UPDATE games SET favorite=1 WHERE id=?",[sql.text(key)])?
+    }
+    return "Zu Favoriten hinzugefügt"
+ },
  "disconnect" => { store("cloud","")?
     let _ = sql.exec("DELETE FROM prefs WHERE k LIKE 'sync-%'",[])?; return "Synchronisation deaktiviert" },
- "import" => return add(root,value)?,
+ "import" | "standalone" => return add(root,value)?,
+ "limit" => return host("storage\tlimit\t$cloud\t\t\t\t$value"),
+ "discover" => {
+   let count = 0u64
+   for line in host("storage\tdiscover\t$cloud").lines() {
+     let row = line.split("\t")
+     if row.len()!=4 { continue }
+     let n = sql.exec("INSERT OR IGNORE INTO games(id,path,title,tid,cover) VALUES(?,?,?,?,'')",[sql.text(row[0]),sql.text(row[1]),sql.text(row[2]),sql.text(row[3])])?
+     if n>0 { count+=1 }
+   }
+   return "$count Spiele hinzugefügt"
+ },
+ "enrich" => {
+    let items = sql.query_as<Record>(QUERY,[])?
+    for item in items {
+        if item.tid.len()==16 && host("catalog\t${item.tid}\tinfo\t").is_empty() && host("status\t${item.path}")=="Lokal gespeichert" {
+            let _ = host("catalog\t${item.tid}\tfetch\t${item.path}")
+        }
+    }
+    return "Metadaten geprüft"
+ },
  "folder" => {
    let count = 0u64
    let skipped = 0u64
@@ -78,18 +119,49 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  },
  _ => (),
  }
- let .Some(g) = sql.query_opt<Record>("SELECT *,'' AS sync FROM games WHERE id=?",[sql.text(id)])? else { return "Spiel fehlt" }
+ let .Some(g) = sql.query_opt<Record>("SELECT games.*,'' AS sync,COALESCE(p.hero,'') AS hero,COALESCE(p.logo,'') AS logo,'' AS chosen FROM games LEFT JOIN presentation p ON games.id=p.id WHERE games.id=?",[sql.text(id)])? else { return "Spiel fehlt" }
  match kind {
  "favorite" => { let _ = sql.exec("UPDATE games SET favorite=1-favorite WHERE id=?",[sql.text(id)])? },
  "rename" => {
    if value.trim().is_empty() { return "Titel fehlt" }
    let _ = sql.exec("UPDATE games SET title=? WHERE id=?",[sql.text(value),sql.text(id)])?
  },
- "cover" => {
+ "cover" | "manualHero" | "manualLogo" | "pickCover" | "pickHero" | "pickLogo" => {
    let dst = "$root/Artwork/${host("uuid")}.image"
    let err = host("art\t$value\t$dst")
    if !err.is_empty() { return err }
-   let _ = sql.exec("UPDATE games SET cover=? WHERE id=?",[sql.text(dst),sql.text(id)])?
+   let stmt = if kind.ends_with("Hero") { "UPDATE presentation SET hero=? WHERE id=?" }
+      else if kind.ends_with("Logo") { "UPDATE presentation SET logo=? WHERE id=?" }
+      else { "UPDATE games SET cover=? WHERE id=?" }
+   let _ = sql.exec(stmt,[sql.text(dst),sql.text(id)])?
+ },
+ "artwork" | "refresh" => {
+   let outcome = if kind=="refresh" { host("catalog\t${g.tid}\trefresh\t${g.path}") } else { "" }
+   for key in ["covers","heroes","logos","screens"] {
+     let chosen=if key=="covers" { g.cover.clone() } else if key=="heroes" { g.hero.clone() } else if key=="logos" { g.logo.clone() } else { "" }
+     let active=if chosen.is_empty() { "" } else { host("catalog\t${g.tid}\tselected\t$chosen") }
+     for file in host("catalog\t${g.tid}\t$key\t").lines() {
+       if !file.is_empty() { let flag=if active==file { "1" } else { "0" }; std.sys.Stdio.write_out("variant\t$key\t$file\t${host("resolution\t$file")}\t$flag\n")? }
+     }
+   }
+   return outcome
+ },
+ "publishGame" | "download" | "pin" | "unpin" | "evict" => {
+    let base = "$root/Sessions/$id"
+    if host("lock\t$base")!="1" { return "Spiel läuft oder ist gesperrt" }
+    return host("storage\t$kind\t$cloud\t$id\t${g.path}\t${cache_path(g)}\t${g.title}")
+ },
+ "importPack" | "importMod" | "enablePack" | "disablePack" | "removePack" | "enableMod" | "disableMod" | "removeMod" => {
+    if !hex(g.id,64) || !hex(g.tid,16) { return "Plattform nicht unterstützt" }
+    if host("lock\t$root/Sessions/$id")!="1" { return "Spiel läuft oder ist gesperrt" }
+    let err = host("packs\t$kind\t$id\t${g.tid}\t$value")
+    return if err.is_empty() { "Paket aktualisiert" } else { err.clone() }
+ },
+ "newProfile" | "chooseProfile" => return profile_action(kind,g,value)?,
+ "play" => {
+    let profile = profile_choice(g)?
+    if !profile.is_empty() || g.tid.len()!=16 { return external_session(root,g,profile)? }
+    return session(root,kind,g,value,exe,cloud)?
  },
  "reveal" => { let _ = host("reveal\t${g.path}") },
  _ => return session(root,kind,g,value,exe,cloud)?,
@@ -103,9 +175,14 @@ pub fn cache_path(g: Record) -> str needs { Mac } {
  "$cache/Games/${g.id}.$ext"
 }
 
+priv const QUERY: str = "SELECT games.*,COALESCE(prefs.v,'') AS sync,COALESCE(p.hero,'') AS hero,COALESCE(p.logo,'') AS logo,COALESCE(a.v,'') AS chosen FROM games LEFT JOIN prefs ON prefs.k='sync-'||games.id LEFT JOIN presentation p ON p.id=games.id LEFT JOIN prefs a ON a.k='profile-'||games.id ORDER BY games.rowid DESC"
+@derive(sql.Row)
+pub struct Custom { pub key: str, pub spec: str }
+
 priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,std.sys.Fs,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
  provide { sql.sqlite.Open("$root/library.sqlite", .{}) } {
  sql.exec_script("CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY,title TEXT NOT NULL,path TEXT NOT NULL,cover TEXT NOT NULL,last TEXT NOT NULL DEFAULT '',seconds INTEGER NOT NULL DEFAULT 0,favorite INTEGER NOT NULL DEFAULT 0,tid TEXT NOT NULL); CREATE TABLE IF NOT EXISTS prefs(k TEXT PRIMARY KEY,v TEXT NOT NULL)")?
+ sql.exec_script("CREATE TABLE IF NOT EXISTS presentation(id TEXT PRIMARY KEY,hero TEXT NOT NULL DEFAULT '',logo TEXT NOT NULL DEFAULT ''); INSERT OR IGNORE INTO presentation(id) SELECT id FROM games")?
  if setting("emulator")?.is_empty() { store("emulator",detect())? }
  if setting("device")?.is_empty() { store("device",host("uuid"))? }
  std.sys.Stdio.write_out("clear\t1\n")?
@@ -115,13 +192,38 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
  let emu = if validate(exe) { "SORA ${host("check\t$exe")} · Nintendo 3DS" } else { "SORA · Startadapter fehlt" }
  let folder = if cloud.is_empty() { "Nur lokale Sicherungen" } else { cloud.clone() }
  std.sys.Stdio.write_out("status\t$result\nemulator\t$emu\ncloud\t$folder\n")?
- let rows = sql.query_as<Record>("SELECT games.*,COALESCE(prefs.v,'') AS sync FROM games LEFT JOIN prefs ON prefs.k='sync-'||games.id ORDER BY games.rowid DESC",[])?
+ let totals = host("storage\ttotals\t$cloud")
+ let mgba = host("profile\tmgba\t")
+ std.sys.Stdio.write_out("totals\t$totals\t$mgba\t.\n")?
+ let profiles = sql.query_as<Custom>("SELECT k AS key,v AS spec FROM prefs WHERE k LIKE 'custom-%'",[])?
+ for profile in profiles {
+    let uid = profile.key[7..].clone()
+    let name = host("profile\tname\t${profile.spec}")
+    let system = setting("platform-$uid")?
+    std.sys.Stdio.write_out("profile\t$uid\t$name\t$system\n")?
+ }
+ let rows = sql.query_as<Record>(QUERY,[])?
  for g in rows {
-   let local = host("exists\t${cache_path(g)}")
-   let time = if g.seconds==0 { "–" } else { "${g.seconds/60} min ${g.seconds%60} s" }
-   let sync = g.sync.clone()
-   let label = if sync.is_empty() { "Noch nicht geprüft" } else { sync.clone() }
-   std.sys.Stdio.write_out("game\t${g.id}\t${g.title}\tNintendo 3DS\t${g.cover}\t${g.path}\t${g.last}\t$time\t$label\t${g.favorite}\t$local\n")?
+   let system = platform_for(g)
+   let is3ds = g.tid.len()==16
+   let cache = cache_path(g)
+   let local = if is3ds { host("exists\t$cache") } else { host("exists\t${g.path}") }
+   let time = if g.seconds==0 { "Noch nicht gespielt" } else if g.seconds<60 { "${g.seconds} Sek." } else if g.seconds<3600 { "${g.seconds/60} Min." } else { "${g.seconds/3600} Std. ${(g.seconds/60)%60} Min." }
+   let label = if !is3ds || !g.chosen.is_empty() { "Vom Profil verwaltet" } else if g.sync.is_empty() { "Noch nicht geprüft" } else { g.sync.clone() }
+   let enabled = is3ds && (local=="1" || !cloud.is_empty() || host("exists\t${g.path}")=="1" || host("exists\t$root/Catalog/${g.tid}")=="1")
+   let meta = if enabled { host("catalog\t${g.tid}\tinfo\t") } else { "" }
+   let info = meta.split("\t")
+   let cover = g.cover.clone()
+   let hero = g.hero.clone()
+   let logo = g.logo.clone()
+   if info.len()>=11 {
+     if (cover.is_empty() || cover.ends_with("/${g.id}.png")) && !info[7].is_empty() { cover=info[7].clone() }
+     if hero.is_empty() { hero=info[8].clone() }
+     if logo.is_empty() { logo=info[9].clone() }
+   }
+   let stats = if enabled { host("storage\tinspect\t$cloud\t${g.id}\t${g.path}\t$cache\t") } else { "" }
+   let packs = if enabled { host("packs\tinspect\t${g.id}\t${g.tid}\t") } else { "" }
+   std.sys.Stdio.write_out("meta\t$meta\t.\nstats\t$stats\t.\npacks\t$packs\t.\ngame\t${g.id}\t${g.title}\t$system\t$cover\t${g.path}\t${g.last}\t$time\t$label\t${g.favorite}\t$local\t$hero\t$logo\t${g.chosen}\t${g.tid}\t.\n")?
  }
  }
 }
