@@ -99,8 +99,9 @@ priv fn vault_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
  }
  v.col("summary",ui.Box { gap:14.0,pad:ui.Insets.all(20.0),style:fill(mut v,p.rail,16.0) }) { mut v =>
     info(mut v,p,"Aktiver Stand",field(row,6))
-    info(mut v,p,"Profil","${row[1]}   ·   ${row[3]}")
-    if row[2].len()<60 { info(mut v,p,"Version",row[2]) }
+    info(mut v,p,"Profil",profile_name(s,g))
+    if row[1]=="nxnative" { info(mut v,p,"Spielversion",field(g.origin,4)) }
+    else if row[2].len()<60 { info(mut v,p,"Version",row[2]) }
     if !s.busy {
        v.row("actions",ui.Box { gap:8.0 }) { mut v =>
           button(mut v,p,"Jetzt sichern",.Job("vault-backup"),true)

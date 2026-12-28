@@ -27,3 +27,6 @@ clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,vault}.m tests/vaul
 build/test-vault
 clang -fobjc-arc -Wall -Wextra -Werror -framework Foundation native/switchart.m tests/switchart.m -o build/test-switchart
 build/test-switchart
+python3 tests/unified.py
+clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,share}.m tests/share.m -framework AppKit -framework ImageIO -o build/test-share
+build/test-share

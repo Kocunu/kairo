@@ -64,13 +64,14 @@ pub fn refresh(mut s: State) needs { Mac } {
       "busy" => { s.status = f[1].clone(); s.busy = true },
       "cloud" => s.cloud = f[1].clone(),
       "emulator" => s.emulator = f[1].clone(),
-      "clear" => { s.save=[]; s.snapshots=[]; s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
+      "clear" => { s.preview=[]; s.save=[]; s.snapshots=[]; s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
       "resetVersions" => s.versions=[],
       "version" => s.versions.push(f[1].clone()),
       "variant" => s.variants.push(f.clone()),
       "profile" => s.profiles.push(f.clone()),
       "resetNX" => { s.detected=[]; s.scanned=true }
       "nx" => s.detected.push(f.clone())
+      "preview" => s.preview=f.clone()
       "snapshot" => s.snapshots.push(f.clone())
       "saveProfile" => s.save=f.clone()
       "usage" => s.usage=f.clone()

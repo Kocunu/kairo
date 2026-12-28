@@ -1,0 +1,100 @@
+namespace kairo
+
+priv fn library_share(root: str,g: Record,kind: str,key: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
+ let folder=setting("vault-folder")?
+ if folder.is_empty() || setting("paused")?=="1" { return "Abgleich pausiert oder Ordner fehlt" }
+ let nx=g.tid.starts_with("nx")
+ let scope=if nx { target_save(root,g)?.scope } else { g.id.clone() }
+ if !hex(scope,64) { return "Installation prüfen" }
+ let local=match key {
+    "title" => g.title.clone(),
+    "seconds" => "${g.seconds}",
+    "favorite" => "${g.favorite}",
+    "cover" => g.cover.clone(),
+    "hero" => g.hero.clone(),
+    "logo" => g.logo.clone(),
+    _ => return "Unbekannte Kategorie",
+ }
+ let device=setting("device")?
+ let request="$folder\t$scope\t$device\t$key"
+ if kind=="sharePush" {
+    let source=local.clone()
+    if key=="cover" || key=="logo" || key=="hero" {
+       let index=if key=="cover" { 1 } else if key=="hero" { 2 } else { 3 }
+       let art=if nx { field(host("switchArt\tinfo\t${g.tid[2..]}\t").split("\t"),index) }
+           else if valid_title(g.tid) { field(host("catalog\t${g.tid}\tinfo\t").split("\t"),index+6) } else { "" }
+       if !art.is_empty() && (source.is_empty() || source.starts_with("$root/NXIcons/") || source.ends_with("/${g.id}.png")) { source=art.clone() }
+    }
+    if source.is_empty() { return "Keine lokale Datei verfügbar" }
+    return host("share\tpush\t$request\t$source")
+ }
+ let cursor="preview-$scope-$key"
+ if kind=="sharePreview" {
+    store(cursor,"")?
+    let result=host("share\tpeek\t$request\t")
+    if result.is_empty() { return "Keine geteilte Version" }
+    let parts=result.split("\t")
+    if parts.len()!=2 { return result }
+    store(cursor,parts[1])?
+    store("$cursor-local",local)?
+    store("$cursor-folder",folder)?
+    std.sys.Stdio.write_out("preview\t$key\t$result\t.\n")?
+    return "Vorschau · Noch keine Änderungen"
+ }
+ let remote=setting(cursor)?
+ if kind!="shareAccept" || remote.is_empty() || setting("$cursor-local")?!=local || setting("$cursor-folder")?!=folder { return "Vorschau erneuern" }
+ let seconds=std.num.parse_i64(remote) ?? -1
+ if key=="seconds" && seconds<g.seconds { return "Lokale Spielzeit ist höher" }
+ let err=host("share\taccept\t$request\t$remote")
+ if !err.is_empty() { return err }
+ let previous=host("uuid")
+ store("previous-$scope-$key-$previous",local)?
+ let statement=match key {
+    "title" => "UPDATE games SET title=? WHERE id=?",
+    "seconds" => "UPDATE games SET seconds=? WHERE id=?",
+    "favorite" => "UPDATE games SET favorite=? WHERE id=?",
+    "cover" => "UPDATE games SET cover=? WHERE id=?",
+    "hero" => "UPDATE presentation SET hero=? WHERE id=?",
+    _ => "UPDATE presentation SET logo=? WHERE id=?",
+ }
+ let _ = sql.exec(statement,[sql.text(remote),sql.text(g.id)])?
+ store(cursor,"")?
+ "Auswahl übernommen"
+}
+
+priv fn shared_image(s: State) -> str {
+ let key=field(s.preview,1)
+ if key=="cover" || key=="logo" || key=="hero" {
+    return variant_key(if key=="cover" { "covers" } else { "heroes" },field(s.preview,3))
+ }
+ ""
+}
+
+priv fn share_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+ v.text("title","Bibliotheksdaten teilen",font(mut v,26.0,p.ink,true))
+ v.text_box("game",g.title,.Fill,.Fixed(28.0),font(mut v,17.0,p.ink,true))
+ v.text_box("hint","Nur die gewählte Kategorie wird in den eingerichteten Ordner geschrieben. Die Vorschau lässt lokale Angaben unverändert.",.Fill,.Fixed(48.0),font(mut v,15.0,p.dim,false))
+ if field(s.options,7)=="1" { v.text("pause","Abgleich pausiert",font(mut v,16.0,p.ink,true)); return }
+ for key in ["title","favorite","seconds","cover","hero","logo"] {
+    let label=match key { "title"=>"Titel", "favorite"=>"Favorit", "seconds"=>"Spielzeit in Sekunden", "cover"=>"Cover", "hero"=>"Hintergrund", _=>"Logo" }
+    v.row(key,ui.Box { align:.Center,gap:10.0,pad:ui.Insets.all(12.0),style:fill(mut v,p.rail,12.0) }) { mut v =>
+       v.text_box("label",label,.Fill,.Fixed(22.0),font(mut v,15.0,p.ink,true))
+       if !s.busy {
+          button(mut v,p,"Senden",.Task("sharePush",g.id.clone(),key.clone()),false)
+          button(mut v,p,"Vorschau",.Task("sharePreview",g.id.clone(),key.clone()),false)
+       }
+    }
+    if field(s.preview,1)==key && !s.busy {
+       let value=field(s.preview,3)
+       let image=shared_image(s)
+       let ready=image.is_empty()
+       if ready {
+          info(mut v,p,"Vorschau",if key=="favorite" { if value=="1" { "Ja" } else { "Nein" } } else { value.clone() })
+       } else {
+          picture(s,mut v,p,image,220.0,if key=="cover" { 220.0 } else { 110.0 },label)
+          for c in s.covers { if c.key==image { ready=true } }
+       }
+       if ready { button(mut v,p,"Lokal übernehmen",.Task("shareAccept",g.id.clone(),key.clone()),true) }
+    }
+ }
+}

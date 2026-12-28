@@ -10,6 +10,7 @@ priv struct Cover { key: str, image: ui.ImageId }
 pub struct State {
     pub detected: Vec<Vec<str>> = []
     pub snapshots: Vec<Vec<str>> = []
+    pub preview: Vec<str> = []
     pub save: Vec<str> = []
     pub options: Vec<str> = []
     pub usage: Vec<str> = []
@@ -114,6 +115,7 @@ priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.
         .Add => { if !s.busy { s.job="addMenu" } }
         .Panel(name) => {
             if !s.busy {
+                s.preview=[]
                 s.panel=move name
                 if s.panel=="nx" { s.job="nxScan" }
                 if s.panel=="vault" { s.job="vaultView" }
@@ -261,6 +263,7 @@ priv fn info(mut v: ui.View<Event>, p: Palette, label: str, value: str) {
 }
 
 priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32) {
+    if s.panel=="share" { share_page(s,mut v,p,g); return }
     if s.panel=="vault" { vault_page(s,mut v,p,g); return }
     if s.panel=="original" || (g.mode=="native" && (s.history || s.panel=="packs")) {
         original_page(s,mut v,p,g)
@@ -391,6 +394,7 @@ priv fn update_images(mut s: State, mut sh: ui.Window, mut buf8: Vec<u8>) -> boo
                 break
             }
         }
+        if s.panel=="share" && !shared_image(s).is_empty() { include(mut wanted,shared_image(s)) }
         if s.panel=="artwork" {
             for item in s.variants { include(mut wanted,variant_key(item[1],item[2])) }
         }

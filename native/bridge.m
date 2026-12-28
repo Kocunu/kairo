@@ -7,6 +7,7 @@
 #import <os/log.h>
 
 extern NSString *KSwitchArt(NSString *,NSArray *);
+extern NSString *KShare(NSString *,NSArray *);
 extern NSString *KVault(NSString *,NSArray *);
 extern NSString *KNX(NSString *,NSArray *);
 extern NSString *KSystem(NSString *,NSArray *);
@@ -179,6 +180,7 @@ static NSString *request(NSArray<NSString *> *parts) {
 #define IS(x) [op isEqual:@x]
     if (IS("switchArt")) return KSwitchArt(root(),parts);
     if (IS("nx")) return KNX(root(),parts);
+    if (IS("share")) return KShare(root(),parts) ?: @"";
     if (IS("vault")) return KVault(root(),parts);
     if (IS("overlap") || IS("system") || IS("idle") || IS("versionKey") || IS("appVersion") || IS("dedicated")) return KSystem(root(),parts);
     if (IS("catalog")) return KCatalog(root(),a,b,c);

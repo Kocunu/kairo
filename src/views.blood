@@ -209,6 +209,7 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
     let side=(width*0.215).min(248.0)
     v.row("description",ui.Box { gap:26.0 }) { mut v =>
         v.col("art",ui.Box { w:.Fixed(side),gap:14.0 }) { mut v =>
+            if !field(s.options,6).is_empty() { button(mut v,p,"Daten teilen …",.Panel("share"),false) }
             picture(s,mut v,p,poster(s,g),side,if s.layout>=2 { side*0.5 } else if s.square { side*0.887 } else { side*1.5 },g.title)
             if !g.logo.is_empty() { picture(s,mut v,p,wide(g.logo),side,side/2.0,g.title) }
         }

@@ -157,6 +157,7 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  let .Some(g) = sql.query_opt<Record>("SELECT games.*,'' AS sync,COALESCE(p.hero,'') AS hero,COALESCE(p.logo,'') AS logo,'' AS chosen FROM games LEFT JOIN presentation p ON games.id=p.id WHERE games.id=?",[sql.text(id)])? else { return "Spiel fehlt" }
  let selected=setting("profile-${g.id}")?
  let original=g.tid.len()==16 && (selected=="native" || (selected.is_empty() && origin_default()?=="native"))
+ if kind.starts_with("share") { return library_share(root,g,kind,value)? }
  if kind.starts_with("vault-") { return manage_save(root,g,kind[6..],value)? }
  if g.tid.starts_with("nx") {
     if kind=="play" { return nx_session(root,g)? }
