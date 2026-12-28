@@ -40,7 +40,7 @@ static NSData *render(NSString *key,size_t count) {
     if (tiny) fit=MIN(2,fit);
     CGFloat left=hero?W-w*fit:(W-w*fit)/2;
     if (tiny && hero) left=W*.76-w*fit/2;
-    CGContextDrawImage(ctx,CGRectMake(left,(H-h*fit)/2,w*fit,h*fit),pic);
+    CGContextDrawImage(ctx,CGRectMake(left,(H-h*fit)*(hero && !tiny ? .63 : .5),w*fit,h*fit),pic);
     if (hero) {
         CGFloat stops[]={0,.37,.523,.64,1};
         CGFloat colors[]={r,g,b,1,r,g,b,1,r,g,b,1,r,g,b,.08,r,g,b,0};

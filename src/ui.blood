@@ -101,7 +101,7 @@ priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.
         .Panel(name) => {
             if !s.busy {
                 s.panel=move name
-                if s.panel=="artwork" { s.job="artwork" }
+                if s.panel=="artwork" { s.variants=[]; s.job="artwork" }
             }
         }
         .Manage(id) => { s.selected=move id; s.panel="storage"; s.history=false }
@@ -335,14 +335,14 @@ priv fn featured(s: State) -> u64 { if !s.recent.is_empty() { s.recent[0] } else
 priv fn hero_key(g: Game,width: f32) -> str {
     let path=landscape(g)
     if path.is_empty() { return "" }
-    if width<840.0 { "heroSmall|$path" } else if width>1520.0 { "heroLarge|$path" } else { "hero|$path" }
+    if width<840.0 { "heroSmall|$path" } else if width>2200.0 { "heroLarge|$path" } else { "hero|$path" }
 }
 priv fn columns(s: State,width: f32) -> u64 {
-    if s.rows.len()==3 && s.scale==1 && width>=630.0 && width<1460.0 { return 3 }
-    let cell=if s.scale==0 { 155.0 } else if s.scale==1 { 212.0 } else { 275.0 }
+    if s.rows.len()==3 && s.scale==1 && width>=630.0 { return 3 }
+    let cell=if s.scale==0 { 155.0 } else if s.scale==1 { 212.0 } else { 340.0 }
     ((width+18.0)/cell).max(1.0).to_u64()
 }
-priv fn cell_width(s: State,width: f32) -> f32 { (width+18.0)/columns(s,width).to_f32()-18.0 }
+priv fn cell_width(s: State,width: f32) -> f32 { ((width+18.0)/columns(s,width).to_f32()-18.0).min(510.0) }
 priv fn row_height(s: State,width: f32) -> f32 { cell_width(s,width)*(if s.square { 0.887 } else { 1.5 }) + 92.0 }
 priv fn first_row(s: State,width: f32) -> u64 {
     ((s.offset-120.0).max(0.0)/row_height(s,width)).to_u64()

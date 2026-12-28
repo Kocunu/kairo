@@ -105,7 +105,7 @@ pub fn profile_choice(g: Record) -> str needs { Mac,sql.Db } fails { sql.Error }
 pub fn profile_action(kind: str,g: Record,value: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
     if g.tid=="app" { return "Eigenständige App" }
     if kind=="newProfile" {
-        if !value.contains("{rom}") || host("profile\tname\t$value").is_empty() { return "Ungültiges Profil" }
+        if host("profile\tvalidate\t$value")!="1" { return "Ungültiges Profil" }
         let key = host("uuid")
         store("custom-$key",value)?
         store("platform-$key",platform_for(g))?
@@ -128,7 +128,17 @@ pub fn external_session(root: str,g: Record,profile: str) -> str needs { Mac,sql
     }
     let rom = "$dir/Game.${host("ext\t${g.path}")}"
     if g.tid!="app" {
-        let err = host("stage\t${g.path}\t$rom\t${g.id}")
+        let source = g.path.clone()
+        if g.tid!="gba" {
+            if !valid_title(g.tid) { return "Ungültige Titel-ID" }
+            let cloud = setting("cloud")?
+            source = cache_path(g)
+            let issue = host("storage\tstage\t$cloud\t${g.id}\t${g.path}\t$source\t${g.tid}")
+            if !issue.is_empty() { return issue }
+        }
+        // Custom emulators can write sidecar saves next to the cartridge.
+        // Keep these files in the profile directory outside purgeable caches.
+        let err = host("stage\t$source\t$rom\t${g.id}")
         if !err.is_empty() { return err }
     } else if host("hash\t$profile")!=g.id { return "Die Anwendung wurde geändert. Bitte erneut importieren." }
     let result = host("profile\trun\t$profile\t$rom\t$dir").split("\t")

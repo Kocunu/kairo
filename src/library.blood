@@ -138,7 +138,7 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  "artwork" | "refresh" => {
    let outcome = if kind=="refresh" { host("catalog\t${g.tid}\trefresh\t${g.path}") } else { "" }
    for key in ["covers","heroes","logos","screens"] {
-     let chosen=if key=="covers" { g.cover.clone() } else if key=="heroes" { g.hero.clone() } else if key=="logos" { g.logo.clone() } else { "" }
+     let chosen=if key=="covers" { g.cover.clone() } else if key=="heroes" || key=="screens" { g.hero.clone() } else if key=="logos" { g.logo.clone() } else { "" }
      let active=if chosen.is_empty() { "" } else { host("catalog\t${g.tid}\tselected\t$chosen") }
      for file in host("catalog\t${g.tid}\t$key\t").lines() {
        if !file.is_empty() { let flag=if active==file { "1" } else { "0" }; std.sys.Stdio.write_out("variant\t$key\t$file\t${host("resolution\t$file")}\t$flag\n")? }
@@ -203,15 +203,21 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
     std.sys.Stdio.write_out("profile\t$uid\t$name\t$system\n")?
  }
  let rows = sql.query_as<Record>(QUERY,[])?
+ let catalog=host("exists\t$root/Catalog")=="1"
+ let sessions=host("exists\t$root/Sessions")=="1"
+ let shelves=host("exists\t$root/Packs")=="1"
+ let caches=host("cache")
  for g in rows {
    let system = platform_for(g)
    let is3ds = g.tid.len()==16
-   let cache = cache_path(g)
+   let cache = "$caches/Games/${g.id}.${host("ext\t${g.path}")}"
    let local = if is3ds { host("exists\t$cache") } else { host("exists\t${g.path}") }
    let time = if g.seconds==0 { "Noch nicht gespielt" } else if g.seconds<60 { "${g.seconds} Sek." } else if g.seconds<3600 { "${g.seconds/60} Min." } else { "${g.seconds/3600} Std. ${(g.seconds/60)%60} Min." }
    let label = if !is3ds || !g.chosen.is_empty() { "Vom Profil verwaltet" } else if g.sync.is_empty() { "Noch nicht geprüft" } else { g.sync.clone() }
-   let enabled = is3ds && (local=="1" || !cloud.is_empty() || host("exists\t${g.path}")=="1" || host("exists\t$root/Catalog/${g.tid}")=="1")
-   let meta = if enabled { host("catalog\t${g.tid}\tinfo\t") } else { "" }
+   let has_catalog = is3ds && catalog && host("exists\t$root/Catalog/${g.tid}")=="1"
+   let enabled = is3ds && (local=="1" || !cloud.is_empty() || host("exists\t${g.path}")=="1" || has_catalog)
+   let has_packs = is3ds && ((sessions && host("exists\t$root/Sessions/${g.id}/load")=="1") || (shelves && host("exists\t$root/Packs/${g.id}")=="1"))
+   let meta = if has_catalog { host("catalog\t${g.tid}\tinfo\t") } else { "" }
    let info = meta.split("\t")
    let cover = g.cover.clone()
    let hero = g.hero.clone()
@@ -222,7 +228,7 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
      if logo.is_empty() { logo=info[9].clone() }
    }
    let stats = if enabled { host("storage\tinspect\t$cloud\t${g.id}\t${g.path}\t$cache\t") } else { "" }
-   let packs = if enabled { host("packs\tinspect\t${g.id}\t${g.tid}\t") } else { "" }
+   let packs = if has_packs { host("packs\tinspect\t${g.id}\t${g.tid}\t") } else { "" }
    std.sys.Stdio.write_out("meta\t$meta\t.\nstats\t$stats\t.\npacks\t$packs\t.\ngame\t${g.id}\t${g.title}\t$system\t$cover\t${g.path}\t${g.last}\t$time\t$label\t${g.favorite}\t$local\t$hero\t$logo\t${g.chosen}\t${g.tid}\t.\n")?
  }
  }
