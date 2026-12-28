@@ -15,3 +15,4 @@ build/
 *.jpg
 .env*
 __pycache__/
+*.cst

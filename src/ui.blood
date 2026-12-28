@@ -8,6 +8,7 @@ priv const ICONS: [str; 7] = ["house", "square.grid.2x2", "clock", "heart", "arr
 priv struct Cover { key: str, image: ui.ImageId }
 
 pub struct State {
+    pub source: Vec<str> = []
     pub profiles: Vec<Vec<str>> = []
     pub variants: Vec<Vec<str>> = []
     pub totals: Vec<str> = []
@@ -105,6 +106,7 @@ priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.
         .Panel(name) => {
             if !s.busy {
                 s.panel=move name
+                if s.panel=="profile" || s.panel=="original" || s.panel=="packs" { s.job="probe" }
                 if s.panel=="artwork" { s.variants=[]; s.job="artwork" }
             }
         }
@@ -248,6 +250,10 @@ priv fn info(mut v: ui.View<Event>, p: Palette, label: str, value: str) {
 }
 
 priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32) {
+    if s.panel=="original" || (g.mode=="native" && (s.history || s.panel=="packs")) {
+        original_page(s,mut v,p,g)
+        return
+    }
     if s.history {
         v.text("page", "Spielstände", font(mut v, 30.0, p.ink, true))
         v.text("game", g.title, font(mut v, 17.0, p.dim, true))
@@ -457,8 +463,7 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                 } else if s.job=="addMenu" {
                     s.job=host("menu\timport=Spiel hinzufügen …|folder=Ordner scannen …|standalone=Mac-App hinzufügen …")
                 }
-                if s.panel=="artwork" && (s.job.starts_with("pick") || s.job.starts_with("manual") || s.job=="cover") { s.panel="" }
-                if s.job=="batch" { s.multi=false; s.marked=[] }
+                prepare_dispatch(mut s)
                 if s.job=="open" { s.selected=id.clone(); s.panel=""; s.history=false }
                 else if !s.job.is_empty() { action(s.job,id,s.value) }
                 s.target=""
@@ -485,13 +490,14 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                 if route=="artwork" || route=="packs" || route=="profile" || route=="storage" {
                     s.selected=s.games[0].id.clone()
                     s.panel=route.clone()
+                    if route=="profile" || route=="packs" { action("probe",s.selected,"") }
                     if route=="artwork" { action("artwork",s.selected,"") }
                 }
                 if route == "detail" || route == "history" {
                     s.selected = s.games[0].id.clone()
                     if route == "history" {
                         s.history = true
-                        action("history", s.selected, "")
+                        action(if s.games[0].mode=="native" { "probe" } else { "history" }, s.selected, "")
                     }
                 }
                 s.dirty = true
@@ -571,4 +577,27 @@ test "arbitrary page index clamps to available result set" {
         select_rows(mut state)
         state.page * PAGE < state.rows.len()
     }
+}
+
+
+priv fn prepare_dispatch(mut s: State) {
+    if s.panel=="artwork" && (s.job.starts_with("pick") || s.job.starts_with("manual") || s.job=="cover") { s.panel="" }
+    if s.job=="batch" { s.multi=false; s.marked=[] }
+}
+
+test "profile panel dispatch preserves explicit actions after inspection" {
+    let s=State { panel:"original", selected:"fixture" }
+    for job in ["backup","playFresh","revealSora"] {
+        s.job=job.clone()
+        prepare_dispatch(mut s)
+        assert s.job==job
+    }
+    s.panel="profile"
+    s.job="chooseProfile"
+    prepare_dispatch(mut s)
+    assert s.job=="chooseProfile"
+    s.panel="packs"
+    s.job="importPack"
+    prepare_dispatch(mut s)
+    assert s.job=="importPack"
 }

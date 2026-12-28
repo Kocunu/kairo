@@ -72,7 +72,8 @@ priv fn hero(s: State,mut v: ui.View<Event>,g: Game,width: f32) {
             v.row("save",ui.Box { align:.Center,gap:6.0 }) { mut v =>
                 symbol(mut v,if g.sync.contains("konflikt") { "exclamationmark.triangle" } else { "externaldrive" },13.0,dim)
                 let date=if g.last.len()<10 || compact { "" } else { "   ·   Zuletzt ${local_date(g.last[0..10].clone())}" }
-                v.text_box("status","${g.sync}$date",.Fixed(text_w-24.0),.Fixed(20.0),font(mut v,13.0,dim,false))
+                let mode=if g.mode=="isolated" { "Isoliert · " } else { "" }
+                v.text_box("status","$mode${g.sync}$date",.Fixed(text_w-24.0),.Fixed(20.0),font(mut v,13.0,dim,false))
             }
             v.space()
             game_actions(s,mut v,g)
@@ -190,12 +191,13 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
     hero(s,mut v,g,width)
     v.row("tabs",ui.Box { gap:8.0 }) { mut v =>
         if g.tid.len()==16 {
-            if g.chosen.is_empty() { button(mut v,p,"Spielstände",.Versions,false) }
+            if g.mode=="native" { button(mut v,p,"SORA-Daten",.Panel("original"),false) }
+            else if g.mode=="isolated" { button(mut v,p,"Spielstände",.Versions,false) }
             button(mut v,p,"Artwork",.Panel("artwork"),false)
-            if g.chosen.is_empty() { button(mut v,p,"Pakete",.Panel("packs"),false) }
+            if g.mode=="isolated" { button(mut v,p,"Pakete",.Panel("packs"),false) }
             button(mut v,p,"Speicher",.Panel("storage"),false)
         }
-        if g.tid!="app" { button(mut v,p,"Profil",.Panel("profile"),false) }
+        if g.tid!="app" { button(mut v,p,if g.mode=="native" { "Profil · Original" } else if g.mode=="isolated" { "Profil · Isoliert" } else { "Profil" },.Panel("profile"),false) }
     }
     let side=(width*0.215).min(248.0)
     v.row("description",ui.Box { gap:26.0 }) { mut v =>
@@ -301,6 +303,8 @@ priv fn packages(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
 }
 
 priv fn profile_name(s: State,g: Game) -> str {
+    if g.mode=="native" { return "SORA ${field(s.source,4)} · Original" }
+    if g.mode=="isolated" { return "SORA · Isoliertes Kairo-Profil" }
     if !g.chosen.is_empty() {
         for option in s.profiles { if option[1]==g.chosen { return field(option,2) } }
     }
@@ -312,8 +316,16 @@ priv fn profiles(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
     v.text("title","Spielprofil",font(mut v,26.0,p.ink,true))
     info(mut v,p,"Spiel",g.title)
     info(mut v,p,"Aktiv",profile_name(s,g))
-    v.text_box("help","Nur das SORA-Standardprofil unterstützt die automatische Spielstandverwaltung und HD-Pakete.",.Fill,.Fixed(46.0),font(mut v,15.0,p.dim,false))
-    button(mut v,p,"Standardprofil verwenden",.Task("chooseProfile",g.id.clone(),""),false)
+    if g.tid.len()==16 {
+        let standard=if field(s.source,1)=="native" { "Original" } else { "Isoliert" }
+        v.text_box("help","Standard für 3DS · $standard. Beim Wechsel bleiben Spielstände und Pakete im jeweiligen Profil. Kairo führt die Daten nicht zusammen.",.Fill,.Fixed(46.0),font(mut v,15.0,p.dim,false))
+        v.row("choices",ui.Box { gap:8.0 }) { mut v =>
+            if !g.chosen.is_empty() { button(mut v,p,"Standard",.Task("chooseProfile",g.id.clone(),""),false) }
+            if g.chosen!="native" { button(mut v,p,"Bestehendes SORA",.Task("chooseProfile",g.id.clone(),"native"),false) }
+            if g.chosen!="isolated" { button(mut v,p,"Kairo isoliert",.Task("chooseProfile",g.id.clone(),"isolated"),false) }
+        }
+        if g.mode=="native" || g.mode=="isolated" { profile_paths(mut v,p,g) }
+    } else if !g.chosen.is_empty() { button(mut v,p,"Standardprofil verwenden",.Task("chooseProfile",g.id.clone(),""),false) }
     for entry in s.profiles {
         if entry[3]==g.platform {
             button(mut v,p,"${entry[2]} · ${entry[1][0..6]}",.Task("chooseProfile",g.id.clone(),entry[1].clone()),false)
@@ -327,7 +339,7 @@ priv fn storage(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
     v.text_box("name",g.title,.Fill,.Fixed(36.0),font(mut v,18.0,p.ink,true))
     info(mut v,p,"Quelle",field(g.stats,1))
     info(mut v,p,"Spiel",field(g.stats,2))
-    info(mut v,p,"Spielstände",field(g.stats,3))
+    info(mut v,p,"Kairo-Archiv",field(g.stats,3))
     info(mut v,p,"Lokale Kopie",if field(g.stats,4)=="1" { "Offline geschützt" } else if g.local { "Verfügbar" } else { "Nicht im Cache" })
     if !field(g.packs,3).is_empty() { info(mut v,p,"Texturen",field(g.packs,3)) }
     if !s.busy {
@@ -346,9 +358,7 @@ priv fn storage(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
 priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
     if s.route==5 {
         v.text("title","Emulatorprofile",font(mut v,24.0,p.ink,true))
-        info(mut v,p,"Nintendo 3DS",s.emulator)
-        info(mut v,p,"Dateiformate","3DS und CCI · SORA mit Direktstart")
-        button(mut v,p,"SORA auswählen …",.Job("emulator"),true)
+        source_settings(s,mut v,p)
         if !field(s.totals,4).is_empty() { info(mut v,p,"Game Boy Advance","mGBA · GBA") }
         v.text_box("info","Öffne ein Spiel und wähle Profil, um weitere Emulatoren und eigene Startargumente zu hinterlegen.",.Fill,.Fixed(48.0),font(mut v,15.0,p.dim,false))
         for profile in s.profiles { info(mut v,p,profile[3],profile[2]) }
@@ -358,7 +368,7 @@ priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
             symbol(mut v,"icloud",29.0,p.accent)
             v.text("title","iCloud Drive",font(mut v,22.0,p.ink,true))
             v.text_box("path",s.cloud,.Fill,.Fixed(34.0),font(mut v,14.0,p.dim,false))
-            v.text_box("help","Der Ordner synchronisiert Spielstände beim Spielen und Aktualisieren. Spiele werden erst nach deiner Bestätigung kopiert.",.Fill,.Fixed(44.0),font(mut v,14.0,p.ink,false))
+            v.text_box("help","Der Ordner synchronisiert nur Spielstände des isolierten Kairo-Profils. Spiele werden erst nach deiner Bestätigung kopiert.",.Fill,.Fixed(44.0),font(mut v,14.0,p.ink,false))
             v.row("tools",ui.Box { gap:8.0 }) { mut v =>
                 button(mut v,p,"Ordner wählen …",.Job("cloud"),true)
                 if s.cloud.starts_with("/") {
@@ -394,6 +404,87 @@ priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
         button(mut v,p,"Fehlende Metadaten laden",.Job("enrich"),false)
         info(mut v,p,"Darstellung",if s.night { "System · Dunkel" } else { "System · Hell" })
         info(mut v,p,"Bibliothek","${s.games.len()} Spiele")
-        info(mut v,p,"Version","Kairo 0.2.0-alpha.1 · Build 2")
+        info(mut v,p,"Version","Kairo 0.2.1 · Build 3")
     }
+}
+
+priv fn origin_path(mut v: ui.View<Event>,p: Palette,label: str,path: str) {
+    v.row(label,ui.Box { gap:14.0 }) { mut v =>
+        v.text_box("label",label,.Fixed(122.0),.Fixed(32.0),font(mut v,13.0,p.dim,false))
+        let value=if path.is_empty() { "Nicht gefunden" } else { path.clone() }
+        v.text_box("path",value,.Fill,.Fixed(if path.len()>106 { 62.0 } else if path.len()>58 { 42.0 } else { 23.0 }),font(mut v,13.0,p.ink,false))
+    }
+}
+
+priv fn source_settings(s: State,mut v: ui.View<Event>,p: Palette) {
+    let source=s.source
+    let original=field(source,1)=="native"
+    v.col("mode",ui.Box { pad:ui.Insets.all(20.0),gap:12.0,style:fill(mut v,p.rail,16.0) }) { mut v =>
+        v.text("system","Nintendo 3DS · Standardprofil",font(mut v,18.0,p.ink,true))
+        let a="Bestehendes SORA-Profil"
+        let b="Isoliertes Kairo-Profil"
+        v.row("switch",ui.Box { gap:12.0 }) { mut v =>
+            button(mut v,p,a,.Task("origin","","native"),original)
+            button(mut v,p,b,.Task("origin","","isolated"),!original)
+        }
+        let hint=if original { "SORA verwaltet die Spieldaten. Kairo liest die Einstellungen bei jedem Start neu und sichert Spielstände lokal." } else { "Kairo verwendet getrennte Ordner pro Spiel. Nur dieses Profil unterstützt den Abgleich von Spielständen über iCloud." }
+        v.text_box("hint",hint,.Fill,.Fixed(42.0),font(mut v,14.0,p.dim,false))
+    }
+    v.col("paths",ui.Box { gap:8.0 }) { mut v =>
+        if original {
+            let version=field(source,4)
+            let label=if version.is_empty() { "SORA" } else { "SORA $version" }
+            origin_path(mut v,p,label,field(source,3))
+            origin_path(mut v,p,"Datenordner",field(source,2))
+            origin_path(mut v,p,"Konfiguration",field(source,7))
+            info(mut v,p,"Vorgaben","${field(source,8)} Tastenbelegungen · ${field(source,9)} Spielprofile")
+            origin_path(mut v,p,"Startadapter",field(source,5))
+            if field(source,10)!="1" {
+                v.text_box("warning","Passende SORA-Installation und Profiladapter erforderlich.",.Fill,.Fixed(36.0),font(mut v,14.0,p.accent,true))
+            }
+        } else {
+            origin_path(mut v,p,"Startadapter",field(source,11))
+            origin_path(mut v,p,"Datenordner","${field(source,12)}/Sessions")
+            info(mut v,p,"Konfiguration","com.kocunu.sora.kairo · Eigene Einstellungen")
+        }
+    }
+    v.row("tools",ui.Box { gap:10.0 }) { mut v =>
+        button(mut v,p,"SORA auswählen …",.Job("emulator"),false)
+        button(mut v,p,"Neu prüfen",.Job("probe"),false)
+    }
+}
+
+priv fn profile_paths(mut v: ui.View<Event>,p: Palette,g: Game) {
+    if g.origin.len()<10 { return }
+    v.col("sources",ui.Box { gap:8.0 }) { mut v =>
+        origin_path(mut v,p,"Spielstände",field(g.origin,1))
+        origin_path(mut v,p,"Speicherpfad",field(g.origin,9))
+        origin_path(mut v,p,"Savestates",field(g.origin,7))
+        origin_path(mut v,p,"HD-Texturen",field(g.origin,5))
+        origin_path(mut v,p,"Mods",field(g.origin,6))
+    }
+}
+
+priv fn original_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+    v.text("title","SORA-Daten",font(mut v,26.0,p.ink,true))
+    v.text_box("game","${g.title}   ·   ${g.tid}",.Fill,.Fixed(28.0),font(mut v,15.0,p.dim,false))
+    v.col("summary",ui.Box { gap:8.0,pad:ui.Insets.all(18.0),style:fill(mut v,p.rail,15.0) }) { mut v =>
+        v.text("heading","Bestehendes SORA-Profil",font(mut v,18.0,p.ink,true))
+        info(mut v,p,"HD-Texturen",field(g.origin,2))
+        info(mut v,p,"Mods",field(g.origin,3))
+        info(mut v,p,"Spielprofil",field(g.origin,4))
+    }
+    if !s.busy {
+        v.row("tools",ui.Box { gap:10.0 }) { mut v =>
+            button(mut v,p,"Jetzt sichern",.Job("backup"),true)
+            button(mut v,p,"Aktualisieren",.Job("probe"),false)
+            button(mut v,p,"SORA-Ordner öffnen",.Job("revealSora"),false)
+        }
+    }
+    if !s.busy { button(mut v,p,"Einmal mit frischem Shader-Cache spielen",.Job("playFresh"),false) }
+    profile_paths(mut v,p,g)
+    let base=field(s.source,2)
+    origin_path(mut v,p,"Kairo-States","$base/KairoStates")
+    origin_path(mut v,p,"Sicherungsziel",field(g.origin,8))
+    v.text_box("hint","Das Original verwaltest du in SORA. Kairo sichert lokal und lädt Savestates nicht automatisch.",.Fill,.Fixed(44.0),font(mut v,14.0,p.dim,false))
 }
