@@ -109,7 +109,7 @@ priv fn card(s: State,mut v: ui.View<Event>,p: Palette,g: Game,side: f32,banner:
             if g.favorite { symbol(mut v,"heart.fill",11.0,rgb(0xe84863)) }
             v.text_box("platform",g.platform,.Fill,.Fixed(17.0),font(mut v,12.0,p.dim,false))
             if field(g.stats,1).contains("iCloud") { symbol(mut v,"icloud",13.0,p.dim) }
-            if g.local { symbol(mut v,"internaldrive",12.0,p.dim) }
+            if available(g) { symbol(mut v,"internaldrive",12.0,p.dim) }
         }
     }
     if s.multi { v.on_click(.Mark(g.id.clone())) } else { v.on_click(.Open(g.id.clone())) }
@@ -192,11 +192,10 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
         if g.tid.len()==16 {
             if g.chosen.is_empty() { button(mut v,p,"Spielstände",.Versions,false) }
             button(mut v,p,"Artwork",.Panel("artwork"),false)
-            button(mut v,p,"Pakete",.Panel("packs"),false)
+            if g.chosen.is_empty() { button(mut v,p,"Pakete",.Panel("packs"),false) }
             button(mut v,p,"Speicher",.Panel("storage"),false)
         }
         if g.tid!="app" { button(mut v,p,"Profil",.Panel("profile"),false) }
-        
     }
     let side=(width*0.215).min(248.0)
     v.row("description",ui.Box { gap:26.0 }) { mut v =>
@@ -329,11 +328,11 @@ priv fn storage(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
     info(mut v,p,"Quelle",field(g.stats,1))
     info(mut v,p,"Spiel",field(g.stats,2))
     info(mut v,p,"Spielstände",field(g.stats,3))
-    info(mut v,p,"Lokale Kopie",if g.local { "Verfügbar" } else { "Nicht im Cache" })
+    info(mut v,p,"Lokale Kopie",if field(g.stats,4)=="1" { "Offline geschützt" } else if g.local { "Verfügbar" } else { "Nicht im Cache" })
     if !field(g.packs,3).is_empty() { info(mut v,p,"Texturen",field(g.packs,3)) }
     if !s.busy {
         v.row("tools",ui.Box { gap:10.0 }) { mut v =>
-            if !g.local { button(mut v,p,"Herunterladen",.Job("download"),true) }
+            if !g.local && field(g.stats,4)!="1" { button(mut v,p,"Herunterladen",.Job("download"),true) }
             if field(g.stats,4)=="1" { button(mut v,p,"Offline-Schutz aufheben",.Job("unpin"),false) }
             else {
                 button(mut v,p,"Offline behalten",.Job("pin"),false)
@@ -384,7 +383,7 @@ priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
             if g.tid.len()!=16 { continue }
             v.row(g.id,ui.Box { align:.Center,gap:10.0 }) { mut v =>
                 v.text_box("title",g.title,.Fill,.Fixed(38.0),font(mut v,15.0,p.ink,true))
-                v.text("size",if g.local { "Cache · ${field(g.stats,2)}" } else { "Quelle · ${field(g.stats,2)}" },font(mut v,14.0,p.dim,false))
+                v.text("size",if field(g.stats,4)=="1" { "Offline · ${field(g.stats,2)}" } else if g.local { "Cache · ${field(g.stats,2)}" } else { "Quelle · ${field(g.stats,2)}" },font(mut v,14.0,p.dim,false))
                 button(mut v,p,"Verwalten",.Manage(g.id.clone()),false)
             }
         }

@@ -27,7 +27,7 @@ priv fn parse_version(name: str) -> Option<Version> {
  if f[0].len()!=19 || (std.num.parse_i64(f[6]) ?? 0)<=0 || f[8]!="3DS" { return .None }
  let date = f[0].replace(".",":")
  let version = if f[7].is_empty() { "–" } else { f[7].clone() }
- .Some(Version { name: name.clone(), id:f[1].clone(), parent:f[2].clone(), other:f[3].clone(), digest:f[4].clone(), label:"$date UTC · ${f[6]} B · Ingame · SORA $version · Mac ${f[5][0..6]} · ${f[1][0..8]}" })
+ .Some(Version { name: name.clone(), id:f[1].clone(), parent:f[2].clone(), other:f[3].clone(), digest:f[4].clone(), label:"$date UTC · ${f[6]} B · Ingame · SORA $version · Mac ${f[5][0..6]} · ${f[1]}" })
 }
 
 // Only admit graphs that can be topologically sorted. A partial download
@@ -150,6 +150,17 @@ priv fn selected(v: Version,value: str) -> bool {
  value==v.label || value.starts_with("${v.label} · ")
 }
 
+priv fn list_versions(all: Vec<Version>,remote: str,tips: Vec<str>) needs { Mac,std.sys.Stdio } fails { std.sys.IoError } {
+   for i in 0..all.len() {
+     let v = all[all.len()-1-i]
+     let branch = if tips.len()>1 && tips.contains(v.id) { "Zweig · " } else { "" }
+     let status = if remote.is_empty() { "Lokal" } else if host("exists\t$remote/${v.name}")=="1" {
+       host("status\t$remote/${v.name}")
+     } else { "Vorgemerkt" }
+     std.sys.Stdio.write_out("version\t${v.label} · $branch$status\n")?
+   }
+}
+
 priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
  let game = g.id.clone()
  let dir = "$root/Versions/$game"
@@ -170,6 +181,7 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
  }
  let review = "review-$game"
  if kind=="export" {
+    list_versions(all,remote,heads(all))?
     for v in all {
        if selected(v,value) {
          let file = "$dir/${v.name}"
@@ -196,14 +208,7 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
  if all.len()==0 && !state.starts_with("Fehler") { state="Keine Sicherung" }
  store("sync-$game",state)?
  if kind!="play" {
-   for i in 0..all.len() {
-     let v = all[all.len()-1-i]
-     let branch = if tips.len()>1 && tips.contains(v.id) { "Zweig · " } else { "" }
-     let status = if remote.is_empty() { "Lokal" } else if host("exists\t$remote/${v.name}")=="1" {
-       host("status\t$remote/${v.name}")
-     } else { "Vorgemerkt" }
-     std.sys.Stdio.write_out("version\t${v.label} · $branch$status\n")?
-   }
+   list_versions(all,remote,tips)?
  }
  if state.starts_with("Fehler") { return state }
  if tips.len()>2 { return "Mehr als zwei Zweige · manuelle Prüfung erforderlich" }
@@ -229,6 +234,8 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
          let after = sync_files(dir,remote,mut all)
          if heads(all).len()>1 { after="Synchronisationskonflikt" }
          store("sync-$game",after)?
+         std.sys.Stdio.write_out("resetVersions\t1\n")?
+         list_versions(all,remote,heads(all))?
          return "Wiederhergestellt · $after"
        }
        store("head-$game",v.id)?

@@ -68,6 +68,21 @@ class Worker(unittest.TestCase):
         self.worker(self.a, "favorite", self.game)
         self.assertEqual(self.rows(self.a, "SELECT favorite FROM games"), [(0,)])
 
+    def test_export_preserves_original_and_history(self):
+        self.worker(self.a, "import", value=self.rom)
+        self.write_save(self.a, b"immutable")
+        self.worker(self.a, "backup", self.game)
+        version, = self.history(self.a)
+        archive, = (self.a/"Versions"/self.game).glob("*.sav")
+        before = archive.read_bytes()
+        reply = self.worker(self.a, "export", self.game, version)
+        self.assertIn("Sicherung exportiert", reply)
+        self.assertIn("version\t", reply)
+        copy, = (self.a/"Exports"/self.game).glob("*.sav")
+        self.assertEqual(copy.read_bytes(), before)
+        self.assertEqual(archive.read_bytes(), before)
+        self.assertEqual(self.history(self.a), [version])
+
     def test_cover(self):
         def chunk(name, payload):
             return (struct.pack(">I", len(payload)) + name + payload

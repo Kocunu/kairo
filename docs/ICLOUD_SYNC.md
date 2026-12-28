@@ -138,7 +138,7 @@ On a session the launch path prepares game-specific mod and texture state after 
     build/storage
     python3 tests/storage_session.py
 
-The second command suite uses a temporary test executable implementing the SORA argument and start-marker contract. It requires its own test root, opens only a synthetic hashed NCCH header in that root, checks pre-launch restore and writes a sentinel slot. It does not emulate gameplay. Separate tests terminate the worker, simulate an emulator error, replay an interrupted local journal and deny write permission after an atomic directory swap. Another opt-in regression, python3 tests/storage_disk.py, fills an isolated 24 MiB temporary HFS+ image at the pending archive path. On the development Mac, ENOSPC left both working save and preceding archive unchanged, and retry after detaching the image succeeded.
+The second command suite uses a temporary test executable implementing the SORA argument and start-marker contract. It requires its own test root, opens only a synthetic hashed NCCH header in that root, checks pre-launch restore and writes a sentinel slot. It does not emulate gameplay. Separate tests terminate the worker, simulate an emulator error, replay an interrupted local journal, block a truncated pending archive and deny write permission after an atomic directory swap. Another opt-in regression, python3 tests/storage_disk.py, fills an isolated 24 MiB temporary HFS+ image at the pending archive path. On the development Mac, ENOSPC left both working save and preceding archive unchanged, and retry after detaching the image succeeded.
 
 Live tests require an active iCloud provider and retain separate Kairo-Test UUID folders. Run only on a test account or with permission.
 
@@ -146,3 +146,13 @@ Live tests require an active iCloud provider and retain separate Kairo-Test UUID
     python3 tests/storage_session.py --icloud StorageSession.test_cloud_only_launch
 
 The first verified upload, eviction, download, cache limits, pinning and offline recovery of a synthetic 2 MiB file. The second exercised the integrated worker using two isolated local libraries. The OS reported upload acknowledgement followed by “Nur in iCloud” for the game. Discovery, download, verified staging, restoration, separate test-process execution, changed-save publication with upload acknowledgement, replica verification and rollback passed in 12.567 seconds in a repeat with acknowledgement verified specifically for the changed archive. This does not establish hardware-to-hardware synchronization, real SORA gameplay from cloud, or Windows support.
+
+## Real SORA launch from iCloud
+
+A second live check used the unencrypted executable NCCH from the MIT-licensed [3DS-TEST v1.0 homebrew](https://github.com/16BitWonder/3DS-TEST/releases/tag/v1.0). The payload was 1.5 MiB with SHA-256 `42cb9da5a54c108bf05509bb7c76ded7bd92d3f0d9d14b7b15a0b85a35f335e1`. This was a standalone executable section. Kairo does not install CIA files.
+
+1. Import the raw executable as a .3ds file into isolated library A. Choose a new Kairo-Test UUID directory, publish only this game and wait for provider acknowledgment.
+2. Evict the test file via NSFileManager. Confirm “Nur in iCloud” and discover the manifest from an empty local library B.
+3. Launch through B's play worker with the dedicated SORA build. Verify the engine marker, rendered title screen and staged SHA-256. Quit the specific child normally and check elapsed time.
+
+This passed on one Mac using SORA 0.5.2. SQLite recorded five seconds. The homebrew produced no save. A separate integrated test with a deterministic game process verified save changes, provider acknowledgment of the new archive and restoration in 11.825 s on the final local build. Cross-device behavior remains unverified.

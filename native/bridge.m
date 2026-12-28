@@ -247,7 +247,7 @@ static NSString *request(NSArray<NSString *> *parts) {
     if (IS("name")) return a.lastPathComponent.stringByDeletingPathExtension;
     if (IS("ext")) return a.pathExtension.lowercaseString;
     if (IS("mkdir")) return mkdirs(a)?@"1":@"0";
-    if (IS("reveal")) { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:a]]]; return nil; }
+    if (IS("reveal")) { if (!NSProcessInfo.processInfo.environment[@"KAIRO_TEST_ROOT"]) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:a]]]; return nil; }
     if (IS("art")) {
         CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:a],NULL);
         if (!src) return @"Bild nicht lesbar";

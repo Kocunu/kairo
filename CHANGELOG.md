@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-alpha.1 (2) · 2026-12-28
+
+- Added featured artwork, responsive cover rows, a virtualized library, batch favorites, search across metadata, a detail view and an artwork picker.
+- Added product-code discovery, optional SteamGridDB Keychain access and local image overrides. Existing SQLite game rows survive an additive presentation migration.
+- Added verified manifest discovery, explicit game publishing, offline pins, cache limits, recovery journal and immutable save export.
+- Added isolated SORA texture and mod management, mGBA, custom argument profiles and standalone apps.
+- Expanded offline and live provider tests, display timing and Windows compilation probes. See known limitations before using personal saves.
+
 ## 0.1.0-alpha.1 (1) · 2026-12-28
 
 - Added German native Blood UI with Metal rendering, sidebar, library filters, favorites and game details.
