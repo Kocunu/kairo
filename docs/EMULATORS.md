@@ -1,5 +1,9 @@
 # Emulator integration
 
+## 0.2.1 launch modes
+
+For an existing installation, see the [current SORA comparison and third patch](SORA_COMPARISON.md). Build the isolated bundle first using the instructions below. Preserve it, then apply `adapters/sora-profiles.patch` on a separate branch after both previous patches. The native adapter emits SORA-021.app. It opens the original data tree and reads current preferences at each launch. Close stock SORA first. The isolated instructions and save paths below describe the optional separate profile.
+
 ## What SORA actually supports
 
 The Apple Silicon SORA 0.5.2 (16) app targets Nintendo 3DS on macOS 26.

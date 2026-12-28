@@ -1,5 +1,14 @@
 # Known issues and open validation
 
+## 0.2.1
+
+- Original-profile sessions need the compatible SORA-021 bridge. A matching version cannot establish state compatibility. Keep stock SORA closed during a session. Launching it separately during play can race the adapter.
+- Native snapshots are local. Restore through an inspected copy only. Neither Kairo nor a nonzero file can establish that a specific chapter is playable. External archives, other regions and offline volumes require separate investigation.
+- A fresh shader launch allocates a separate cache in the local Caches directory. It is a diagnostic option. See [graphics tests](GRAPHICS.md) for limitations.
+- Automatic settings and pack discovery is SORA-specific. Other custom executables own their data paths.
+
+## Isolated profile and earlier preview
+
 ## Protect your data
 
 - Keep independent backups. Only the dedicated SORA profile versions regular game saves. Separate cartridge hashes have separate histories even when title IDs match. Stock saves, NAND, keys, extdata and savestates are outside automatic migration and sync.

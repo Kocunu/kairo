@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 · Build 3
+
+- Detect existing SORA, refresh settings on launch and show data origins per game. Retain the isolated profile as an option.
+- Back up original files locally with verified manifests. Protect build-specific states and reject blank slot replacements.
+- Add a one-session fresh shader path and suppress initial library migration prompts during dedicated launches.
+
 ## 0.2.0-alpha.1 (2) · 2026-12-28
 
 - Added featured artwork, responsive cover rows, a virtualized library, batch favorites, search across metadata, a detail view and an artwork picker.

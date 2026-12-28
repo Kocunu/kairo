@@ -1,5 +1,11 @@
 # Architecture
 
+## Profile boundary in 0.2.1
+
+Blood resolves the per-game selection before the machine-wide default. Discovery prefers an existing installation or SORA data tree. Without either, the legacy isolated workflow remains available. A missing adapter blocks native launch. The worker rechecks the bundle, local cartridge and title before starting a child. It never imports native files into the isolated version graph. A title-specific review marker survives crashes. Manual backup after inspection can clear it. An independent lock covers preflight and postflight snapshots, with the adapter holding the same lock while running. Stock SORA does not participate, so never start it concurrently.
+
+The existing UTF-8 TSV bridge carries profile origins and inspection results. The worker derives paths locally, inspects the requested game on demand and returns copied strings. No new pointers cross the boundary. See [adapter audit](SORA_COMPARISON.md), [save discovery](SAVE_DISCOVERY.md) and [graphics validation](GRAPHICS.md).
+
 The Blood program has two entry paths. The main process owns the Metal scene and input. Its actions launch the same executable as a short-lived worker with an argument vector. The worker owns SQLite, filesystem I/O and, for Play, a foreground emulator child. One root lock serializes worker access. A per-game lock prevents restore while the adapter holds a session. The worker releases the game lock before spawn and reacquires it after exit. All clients must follow the same locking protocol.
 
 | Boundary | Ownership |

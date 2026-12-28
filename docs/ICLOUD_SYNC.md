@@ -1,5 +1,9 @@
 # iCloud Drive transport
 
+## 0.2.1 scope
+
+Automatic save reconciliation below applies only to isolated Kairo sessions. The existing SORA profile keeps saves, local backups, both sets of state slots, configuration, layout, controls, shader caches and packs on this Mac. Explicit cartridge staging remains available. No profile switch initiates migration. Shared play time, mods, packs and compatible state replication remain future work.
+
 A user-selected folder is an ordinary filesystem location. The macOS adapter
 does not request a private ubiquity container or access CloudKit. The user's Mac
 manages the Apple account and iCloud Drive. The local unsandboxed test binary
