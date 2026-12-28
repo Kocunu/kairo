@@ -55,6 +55,7 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  if !safe(value) || !safe(id) { return "Ungültige Eingabe" }
  match kind {
  "load" => return "",
+ "disconnect" => { store("cloud","")?; return "Synchronisation deaktiviert" },
  "import" => return add(root,value)?,
  "folder" => {
    let count = 0u64

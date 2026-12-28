@@ -321,7 +321,7 @@ priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32
             }
             info(mut v, p, "Emulator", s.emulator)
             info(mut v, p, "Spielzeit", g.time)
-            info(mut v, p, "Zuletzt gespielt", if g.last.is_empty() { "Noch nie" } else { g.last })
+            info(mut v, p, "Zuletzt gespielt · UTC", if g.last.is_empty() { "Noch nie" } else { g.last })
             info(mut v, p, "Verfügbarkeit", if g.local { "Lokale Kopie" } else { "Wird beim Start kopiert" })
             info(mut v, p, "Spielstand", g.sync)
         }
@@ -348,7 +348,13 @@ priv fn settings(s: State, mut v: ui.View<Event>, p: Palette) {
             else { button(mut v, p, "Ordner wählen", .Job("cloud"), true) }
         }
     }
+    if emu {
+        info(mut v, p, "Dateiformate", "3DS und CCI")
+        info(mut v, p, "Start", "Direktstart mit separatem Datenordner je Spiel")
+        info(mut v, p, "Spielstände", "Ingame-Sicherungen · Savestates bleiben lokal")
+    }
     if !emu {
+        if !s.busy && s.cloud.starts_with("/") { button(mut v, p, "Synchronisation deaktivieren", .Job("disconnect"), false) }
         info(mut v, p, "Darstellung", if s.night { "System · Dunkel" } else { "System · Hell" })
         info(mut v, p, "Bibliothek", "${s.games.len()} Spiele")
     }
