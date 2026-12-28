@@ -29,10 +29,19 @@ differ from the other targets in that source tree.
 ## Dedicated SORA build
 
 The local SORA worktree `~/fun/sora-kairo` on `feat/kairo-launch`
-contains the necessary changes. Its branch is local, so a fresh clone
-of the stock release alone cannot reproduce this adapter. Preserve this
-branch independently. No SORA sources or binaries are distributed with
-Kairo. With Xcode, Homebrew OpenSSL 4, CMake, Ninja, Python 3 and the
+contains the necessary changes. The stock installation remains separate.
+The local commit is also preserved as the patch adapters/sora-kairo.patch.
+No SORA executable is included. To reproduce it from a stock checkout,
+run these commands from the Kairo project root with a clean target directory.
+
+```sh
+git clone https://github.com/Kocunu/sora.git ~/fun/sora-kairo
+git -C ~/fun/sora-kairo switch -c feat/kairo-launch b2fd66e3ddc244f4d52cb3b2ef6aafc2fd6f4cf1
+git -C ~/fun/sora-kairo submodule update --init --recursive
+git -C ~/fun/sora-kairo am "$PWD/adapters/sora-kairo.patch"
+```
+
+With Xcode, Homebrew OpenSSL 4, CMake, Ninja, Python 3 and the
 recursive source dependencies available, build in that worktree.
 
 ```sh

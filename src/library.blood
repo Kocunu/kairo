@@ -16,7 +16,7 @@ pub fn worker(kind: str,id: str,value: str) -> u8 needs { Mac,std.sys.Clock,std.
  {
  let root = host("root")
  if root.is_empty() { return 1 }
- work(root,kind,id,value) catch { _ => { return 1 } }
+ work(root,kind,id,value) catch { _ => { let _ = host("dbError"); return 1 } }
  0
  }
 }
@@ -55,6 +55,8 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  if !safe(value) || !safe(id) { return "Ungültige Eingabe" }
  match kind {
  "load" => return "",
+ "disconnect" => { store("cloud","")?
+    let _ = sql.exec("DELETE FROM prefs WHERE k LIKE 'sync-%'",[])?; return "Synchronisation deaktiviert" },
  "import" => return add(root,value)?,
  "folder" => {
    let count = 0u64
@@ -118,7 +120,7 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
    let local = host("exists\t${cache_path(g)}")
    let time = if g.seconds==0 { "–" } else { "${g.seconds/60} min ${g.seconds%60} s" }
    let sync = g.sync.clone()
-   let label = if sync.is_empty() { "Keine Sicherung" } else { sync.clone() }
+   let label = if sync.is_empty() { "Noch nicht geprüft" } else { sync.clone() }
    std.sys.Stdio.write_out("game\t${g.id}\t${g.title}\tNintendo 3DS\t${g.cover}\t${g.path}\t${g.last}\t$time\t$label\t${g.favorite}\t$local\n")?
  }
  }

@@ -321,7 +321,7 @@ priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32
             }
             info(mut v, p, "Emulator", s.emulator)
             info(mut v, p, "Spielzeit", g.time)
-            info(mut v, p, "Zuletzt gespielt", if g.last.is_empty() { "Noch nie" } else { g.last })
+            info(mut v, p, "Zuletzt · UTC", if g.last.is_empty() { "Noch nie" } else { g.last })
             info(mut v, p, "Verfügbarkeit", if g.local { "Lokale Kopie" } else { "Wird beim Start kopiert" })
             info(mut v, p, "Spielstand", g.sync)
         }
@@ -348,7 +348,13 @@ priv fn settings(s: State, mut v: ui.View<Event>, p: Palette) {
             else { button(mut v, p, "Ordner wählen", .Job("cloud"), true) }
         }
     }
+    if emu {
+        info(mut v, p, "Dateiformate", "3DS und CCI")
+        info(mut v, p, "Start", "Direktstart mit separatem Datenordner je Spiel")
+        info(mut v, p, "Spielstände", "Ingame-Sicherungen · Savestates bleiben lokal")
+    }
     if !emu {
+        if !s.busy && s.cloud.starts_with("/") { button(mut v, p, "Synchronisation deaktivieren", .Job("disconnect"), false) }
         info(mut v, p, "Darstellung", if s.night { "System · Dunkel" } else { "System · Hell" })
         info(mut v, p, "Bibliothek", "${s.games.len()} Spiele")
     }
@@ -516,4 +522,37 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
         if !sh.poll_inputs_with(if w.wants_frame() { 8u64 } else { 350u64 }, mut into, mut w, mut s, text, draw, on_event) { break }
     }
     0u8
+}
+
+test "library navigation and Play dispatch via pointer input" {
+    let s = State {}
+    s.games.push(Game { id:"fixture", title:"Test", platform:"System", cover:"", path:"", last:"", time:"", sync:"", favorite:false,local:true })
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Event>(512,1140.0,740.0)
+    let text = ui.OutlineText { advance: 8.5 }
+    select_rows(mut s)
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 70.0,y: 154.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 70.0,y: 154.0 },draw,on_event)
+    assert s.route==1
+    select_rows(mut s)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 310.0,y: 205.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 310.0,y: 205.0 },draw,on_event)
+    assert s.selected=="fixture"
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 608.0,y: 201.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 608.0,y: 201.0 },draw,on_event)
+    assert s.job=="play"
+}
+
+test "arbitrary page index clamps to available result set" {
+    verify.property(seed: 494, trials: 200) { mut t =>
+        let state = State { page: t.draw<u32>().to_u64(), route: 1 }
+        state.games.push(Game { id:"fixture", title:"Test", platform:"System", cover:"", path:"", last:"", time:"", sync:"", favorite:false,local:true })
+        select_rows(mut state)
+        state.page * PAGE < state.rows.len()
+    }
 }
