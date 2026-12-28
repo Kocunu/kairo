@@ -21,5 +21,5 @@ if ! ./blood/bin/blood --version 2>/dev/null | grep -q "^blood $version "; then
   sh install.sh --root "$PWD/blood" --version "$version" --archive "$PWD/$archive" --checksums "$PWD/kairo-checksums.txt"
 fi
 ./blood/bin/blood --version
-cd ../..
+cd ..
 .tools/blood/bin/blood pkg fetch
