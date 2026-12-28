@@ -69,7 +69,30 @@ priv fn add(root: str,path: str) -> str needs { Mac,sql.Db } fails { sql.Error }
 priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
  if !safe(value) || !safe(id) { return "Ungültige Eingabe" }
  match kind {
- "load" | "probe" => return "",
+ "load" | "probe" | "inspectStorage" | "nxScan" | "vaultView" => return "",
+ "nxImport" => return nx_import(id)?,
+ "vaultFolder" => {
+    if !value.starts_with("/") || host("exists\t$value")!="1" { return "Ordner fehlt" }
+    if setting("vault-folder")?!=value {
+       let _ = sql.exec("DELETE FROM prefs WHERE k LIKE 'allow-%'",[])?
+       store("vault-folder",value)?
+    }
+    return "Ordner ausgewählt · Freigabe je Spiel unter Spielstände"
+ },
+ "pause" => { store("paused",if value=="1" { "1" } else { "" })?; return "Abgleich aktualisiert" },
+ "option" => {
+    if (id=="theme" && (value=="system" || value=="dark" || value=="light")) ||
+       (id=="start" && (value=="0" || value=="1" || value=="2")) ||
+       (id=="view" && (value=="0" || value=="1" || value=="2" || value=="3")) ||
+       (id=="scale" && (value=="0" || value=="1" || value=="2")) ||
+       (id=="sort" && (value=="0" || value=="1")) {
+        store("ui-$id",value)?
+        return "Gespeichert"
+    }
+    return "Unbekannte Auswahl"
+ },
+ "integrity" => return sql.scalar<str>("PRAGMA quick_check",[])?,
+
  "revealSora" => { let base=field(source_info()?.split("\t"),0); if host("exists\t$base")!="1" { return "SORA-Ordner fehlt" }; let _ = host("reveal\t$base"); return "" },
  "origin" => {
     if value!="native" && value!="isolated" { return "Unbekanntes Profil" }
@@ -99,6 +122,9 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  "enrich" => {
     let items = sql.query_as<Record>(QUERY,[])?
     for item in items {
+        if item.tid.starts_with("nx") && host("system\tonline")=="1" {
+            let _ = host("switchArt\tfetch\t${item.tid[2..]}\t")
+        }
         if item.tid.len()==16 && host("catalog\t${item.tid}\tinfo\t").is_empty() && host("status\t${item.path}")=="Lokal gespeichert" {
             let _ = host("catalog\t${item.tid}\tfetch\t${item.path}")
         }
@@ -131,6 +157,11 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  let .Some(g) = sql.query_opt<Record>("SELECT games.*,'' AS sync,COALESCE(p.hero,'') AS hero,COALESCE(p.logo,'') AS logo,'' AS chosen FROM games LEFT JOIN presentation p ON games.id=p.id WHERE games.id=?",[sql.text(id)])? else { return "Spiel fehlt" }
  let selected=setting("profile-${g.id}")?
  let original=g.tid.len()==16 && (selected=="native" || (selected.is_empty() && origin_default()?=="native"))
+ if kind.starts_with("vault-") { return manage_save(root,g,kind[6..],value)? }
+ if g.tid.starts_with("nx") {
+    if kind=="play" { return nx_session(root,g)? }
+    if kind!="favorite" && kind!="rename" && kind!="reveal" && kind!="cover" && kind!="manualLogo" && kind!="manualHero" { return "Diese Aktion ist für NXNative nicht verfügbar" }
+ }
  if original {
     if kind=="play" || kind=="backup" || kind=="playFresh" { return existing_session(g,cloud,kind=="backup",kind=="playFresh")? }
     if kind=="history" || kind=="restore" || kind=="export" || kind.ends_with("Pack") || kind.ends_with("Mod") {
@@ -206,6 +237,7 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
  provide { sql.sqlite.Open("$root/library.sqlite", .{}) } {
  sql.exec_script("CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY,title TEXT NOT NULL,path TEXT NOT NULL,cover TEXT NOT NULL,last TEXT NOT NULL DEFAULT '',seconds INTEGER NOT NULL DEFAULT 0,favorite INTEGER NOT NULL DEFAULT 0,tid TEXT NOT NULL); CREATE TABLE IF NOT EXISTS prefs(k TEXT PRIMARY KEY,v TEXT NOT NULL)")?
  sql.exec_script("CREATE TABLE IF NOT EXISTS presentation(id TEXT PRIMARY KEY,hero TEXT NOT NULL DEFAULT '',logo TEXT NOT NULL DEFAULT ''); INSERT OR IGNORE INTO presentation(id) SELECT id FROM games")?
+ install_schema()?
  if setting("emulator")?.is_empty() { store("emulator",detect())? }
  if setting("device")?.is_empty() { store("device",host("uuid"))? }
  std.sys.Stdio.write_out("clear\t1\n")?
@@ -228,11 +260,31 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
     let system = setting("platform-$uid")?
     std.sys.Stdio.write_out("profile\t$uid\t$name\t$system\n")?
  }
+ if kind=="nxScan" || kind=="nxImport" {
+    std.sys.Stdio.write_out("resetNX\t1\n")?
+    for entry in host("nx\tscan").lines() {
+        let f=entry.split("\t")
+        if f.len()>=11 && hex(f[0],64) { std.sys.Stdio.write_out("nx\t$entry\t.\n")? }
+    }
+ }
+ let plan=setting("vault-folder")?
+ let paused=setting("paused")?
+ let theme=setting("ui-theme")?
+ let start=setting("ui-start")?
+ let layout=setting("ui-view")?
+ let scale=setting("ui-scale")?
+ let sort=setting("ui-sort")?
+ std.sys.Stdio.write_out("options\t$theme\t$start\t$layout\t$scale\t$sort\t$plan\t$paused\t.\n")?
+ if kind=="inspectStorage" || kind=="vaultFolder" || kind=="pause" {
+    let usage=host("system\tusage\t$plan")
+    std.sys.Stdio.write_out("usage\t$usage\t.\n")?
+ }
  let rows = sql.query_as<Record>(QUERY,[])?
  let catalog=host("exists\t$root/Catalog")=="1"
  let sessions=host("exists\t$root/Sessions")=="1"
  let shelves=host("exists\t$root/Packs")=="1"
  let caches=host("cache")
+ let compact=rows.len()>80 && cloud.is_empty() && kind!="inspectStorage" && host("exists\t$root/Pinned")!="1"
  for g in rows {
    let system = platform_for(g)
    let is3ds = g.tid.len()==16
@@ -240,23 +292,47 @@ priv fn work(root: str,kind: str,id: str,value: str) needs { Mac, std.sys.Clock,
    let local = if is3ds { host("exists\t$cache") } else { host("exists\t${g.path}") }
    let time = if g.seconds==0 { "Noch nicht gespielt" } else if g.seconds<60 { "${g.seconds} Sek." } else if g.seconds<3600 { "${g.seconds/60} Min." } else { "${g.seconds/3600} Std. ${(g.seconds/60)%60} Min." }
    let choice=if !is3ds { g.chosen.clone() } else if g.chosen.is_empty() { mode.clone() } else { g.chosen.clone() }
+   if g.tid.starts_with("nx") { choice="nxnative" }
    let original=choice=="native"
-   let label = if original { "SORA · Original" } else if !is3ds || choice!="isolated" { "Vom Profil verwaltet" } else if g.sync.is_empty() { "Noch nicht geprüft" } else { g.sync.clone() }
+   let label = if choice=="nxnative" { "NXNative · REN" } else if original { "SORA · Original" } else if !is3ds || choice!="isolated" { "Vom Profil verwaltet" } else if g.sync.is_empty() { "Noch nicht geprüft" } else { g.sync.clone() }
    let has_catalog = is3ds && catalog && host("exists\t$root/Catalog/${g.tid}")=="1"
-   let enabled = is3ds && (local=="1" || !cloud.is_empty() || host("exists\t${g.path}")=="1" || has_catalog)
+   let enabled = is3ds && (!compact || g.id==id) && (local=="1" || !cloud.is_empty() || host("exists\t${g.path}")=="1" || has_catalog)
    let has_packs = is3ds && ((sessions && host("exists\t$root/Sessions/${g.id}/load")=="1") || (shelves && host("exists\t$root/Packs/${g.id}")=="1"))
    let meta = if has_catalog { host("catalog\t${g.tid}\tinfo\t") } else { "" }
+   if choice=="nxnative" {
+      let product=host("switchArt\tinfo\t${g.tid[2..]}\t").split("\t")
+      if product.len()>=11 {
+          meta="${product[0]}\t${product[6]}\t\t${product[9]}\t${product[5]}\t${product[7]}\t${product[8]}\t${product[1]}\t${product[2]}\t${product[3]}\t${product[4]}"
+      }
+   }
    let info = meta.split("\t")
    let cover = g.cover.clone()
    let hero = g.hero.clone()
    let logo = g.logo.clone()
    if info.len()>=11 {
-     if (cover.is_empty() || cover.ends_with("/${g.id}.png")) && !info[7].is_empty() { cover=info[7].clone() }
+     if (cover.is_empty() || (choice=="nxnative" && cover.starts_with("$root/NXIcons/")) || cover.ends_with("/${g.id}.png")) && !info[7].is_empty() { cover=info[7].clone() }
      if hero.is_empty() { hero=info[8].clone() }
      if logo.is_empty() { logo=info[9].clone() }
    }
-   let stats = if enabled { host("storage\tinspect\t$cloud\t${g.id}\t${g.path}\t$cache\t") } else { "" }
-   let detail = if is3ds && g.id==id && (choice=="native" || choice=="isolated") {
+   let stats = if compact && is3ds && g.id!=id {
+       host("system\thint\t${g.path}")
+   } else if enabled { host("storage\tinspect\t$cloud\t${g.id}\t${g.path}\t$cache\t") } else { "" }
+   if g.id==id && (kind.starts_with("vault") || kind=="play" || kind=="playFresh" || kind=="probe" || kind=="backup") {
+      let target=target_save(root,g)?
+      if !target.runtime.is_empty() {
+         let allow=setting("allow-$id-${target.runtime}-${target.profile}")?
+         let status=vault_call(g,target,"status","")?
+         std.sys.Stdio.write_out("saveProfile\t${target.runtime}\t${target.version}\t${target.profile}\t${target.path}\t$allow\t$status\t.\n")?
+         if !target.path.is_empty() {
+           for line in vault_call(g,target,"history","")?.lines() {
+              if line.split("\t").len()>=7 { std.sys.Stdio.write_out("snapshot\t$line\t.\n")? }
+           }
+         }
+      }
+   }
+   let detail = if choice=="nxnative" && g.id==id {
+      host("nx\tresolve\t$id")
+   } else if is3ds && g.id==id && (choice=="native" || choice=="isolated") {
        let base=if original { field(origin.split("\t"),0) } else { "$root/Sessions/${g.id}" }
        let info=host("sora\tgame\t${g.id}\t${g.tid}\t$choice")
        "$info\t${save_path(base,g.tid)}"

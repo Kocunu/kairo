@@ -300,9 +300,7 @@ pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> 
     store("sync-${g.id}","Prüfung erforderlich")?
     return "Spielstart nicht bestätigt · Spielstand prüfen"
  }
- let seconds = std.num.parse_i64(elapsed[0]) ?? 0
- let now = host("date")
- let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(seconds),sql.text(now),sql.text(g.id)])?
+ record_time(g,"sora-isolated",elapsed)?
  if host("lock\t$base")!="1" { return "Spielstand noch gesperrt" }
  if elapsed[1]!="0" {
     let save = save_path(base,g.tid)
