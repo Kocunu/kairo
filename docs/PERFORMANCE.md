@@ -55,3 +55,15 @@ build/startup "$PWD/build/Kairo.app/Contents/MacOS/Kairo"
 The thumbnail test excludes Metal presentation. The 60 FPS scrolling and
 120 Hz ProMotion goals remain unverified. A hardware frame trace with real
 covers, a large populated library and an active display is still required.
+
+## Release measurements on the same host
+
+After replacing per-game preference queries with one joined query, a release build on the same machine yielded the following observations. Development and release optimization differ, so the change cannot be attributed solely to the query.
+
+| Games | Load median (range), ms | Search mean, ms |
+|---:|---:|---:|
+| 100 | 16.85 (15.25–18.66) | 0.002 |
+| 1,000 | 63.99 (63.09–64.78) | 0.027 |
+| 10,000 | 529.22 (520.21–550.09) | 0.255 |
+
+The first visible window took 196.37 ms. The next five took 182.13, 193.13, 177.96, 184.05 and 176.00 ms, a median of 182.13 ms. RSS measured 103.64 MiB with 0.44% idle CPU. The scan median was 5.241 ms. A local save round trip took 10.209 ms and the CPU thumbnail batch took 13.702 ms. These are isolated samples of the alpha, not end-to-end rendering measurements.

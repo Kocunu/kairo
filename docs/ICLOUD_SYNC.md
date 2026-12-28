@@ -94,3 +94,11 @@ Local test coverage includes deterministic output, old directory preservation,
 restoring to a missing target, bad digest, traversal with recomputed digest,
 symlinks and sparse over-limit files. Both local tests also passed when built
 with -fsanitize=address,undefined on macOS 26.7.4 arm64.
+
+## Blood history policy
+
+The selected directory contains Games/<game-id>/Saves. Each immutable archive is named with UTC date, version ID, up to two predecessor IDs, archive SHA-256, device ID, byte size, SORA version, platform, emulator, host architecture and save kind. The containing folder supplies the game ID. No home paths are shared. Savestates are excluded. The immutable local directory doubles as an outbox. Opening history, backing up, playing and restoring retry reconciliation. Pending entries survive restarts without sharing database files.
+
+The current working directory is packed before play or manual restore unless an interrupted session requires review. Unchanged bytes do not create a new ordinary snapshot. A topological check rejects missing parents and cycles. A single compatible head can be staged before launch. Two heads block automatic launch until the user chooses a version. The next restore records both parents. More heads require manual review. SHA-256 and the archive trailer are checked before activation. Concurrent late arrivals can create another conflict. No last-writer-wins policy is used.
+
+The application-level test `python3 tests/icloud.py` wrote two synthetic snapshots to an isolated real iCloud Drive folder. macOS reported upload in progress and then confirmed upload. A second local root imported both versions and recovered the older bytes. Both roots were on this Mac.
