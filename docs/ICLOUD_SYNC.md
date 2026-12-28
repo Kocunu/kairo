@@ -1,5 +1,11 @@
 # iCloud Drive transport
 
+## 0.3.0 opt-in
+
+Select a dedicated trusted folder for profile checkpoints. Folder choice alone publishes nothing. Enable each game and profile separately. Changing that folder resets grants. Pause stops the new profile exchange and library sharing. The older isolated cartridge transport below has its own controls.
+
+For the existing SORA profile, NXNative, managed mGBA and registered dedicated saves see [save protocol](SAVE_MANAGEMENT.md). Startup compares the last managed local profile against the current checkpoint without publishing it. A changed game must pass preflight before automatic adoption. Concurrent REN sync blocks Kairo reconciliation. [Sharing](SHARING.md) uses explicit send, preview and local acceptance per category. Neither protocol uploads an app, shader cache or controller settings by design. Only point custom profiles at dedicated save folders.
+
 ## 0.2.1 scope
 
 Automatic save reconciliation below applies only to isolated Kairo sessions. The existing SORA profile keeps saves, local backups, both sets of state slots, configuration, layout, controls, shader caches and packs on this Mac. Explicit cartridge staging remains available. No profile switch initiates migration. Shared play time, mods, packs and compatible state replication remain future work.

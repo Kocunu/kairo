@@ -21,3 +21,12 @@ python3 tests/storage_session.py
 clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,saveguard}.m tests/saveguard.m -framework AppKit -o build/test-saveguard
 build/test-saveguard
 python3 tests/native_profile.py
+clang -fobjc-arc -Wall -Wextra -Werror native/nx.m tests/nx.m -framework AppKit -framework ImageIO -framework Security -o build/test-nx
+build/test-nx
+clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,vault}.m tests/vault.m -framework AppKit -o build/test-vault
+build/test-vault
+clang -fobjc-arc -Wall -Wextra -Werror -framework Foundation native/switchart.m tests/switchart.m -o build/test-switchart
+build/test-switchart
+python3 tests/unified.py
+clang -fobjc-arc -Wall -Wextra -Werror native/{archive,cloud,share}.m tests/share.m -framework AppKit -framework ImageIO -o build/test-share
+build/test-share

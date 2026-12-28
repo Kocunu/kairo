@@ -1,5 +1,9 @@
 # Validation
 
+## 0.3.0
+
+scripts/test.sh includes native NX fixtures, save vault, Switch catalog and selective sharing suites. tests/unified.py drives the actual worker with synthetic installed apps and native profile trees. It covers discovery, import, retries, replacement, interrupted sessions, local changes, cloud consent and stale previews. The optional live provider procedure in SAVE_MANAGEMENT.md requires a signed-in test machine. No CI test should depend on personal software or credentials.
+
 Build with scripts/build.sh --release. Run .tools/blood/bin/blood check, then scripts/test.sh from the repository root. Tests use synthetic inputs. Avoid concurrent compiler operations on the same Blood store.
 
 - Six native programs exercise archive limits and path handling, cloud transport using a local folder, cartridge parsing and icons, cache and manifest storage, package safety and catalog variants.

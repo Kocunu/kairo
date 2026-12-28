@@ -1,0 +1,165 @@
+namespace kairo
+
+// games.id remains the immutable installation key. The edition and title
+// links are deliberately independent of the save identity.
+priv fn install_schema() needs { sql.Db } fails { sql.Error } {
+ sql.exec_script("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS editions(installation TEXT PRIMARY KEY REFERENCES games(id),game TEXT NOT NULL,edition TEXT NOT NULL,runtime TEXT NOT NULL,version TEXT NOT NULL DEFAULT '',engine TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS play_sessions(session TEXT PRIMARY KEY,installation TEXT NOT NULL,profile TEXT NOT NULL,ended TEXT NOT NULL,seconds INTEGER NOT NULL,exit_code TEXT NOT NULL); CREATE INDEX IF NOT EXISTS by_title ON editions(game); INSERT OR IGNORE INTO editions(installation,game,edition,runtime) SELECT id,id,tid,CASE tid WHEN 'app' THEN 'macOS' WHEN 'gba' THEN 'mGBA' ELSE 'SORA' END FROM games; COMMIT;")?
+}
+
+priv fn bound(statement: str, values: [sql.Val]) -> sql.Query {
+ let segments=statement.split("?")
+ let query=sql.begin(values.len(),statement.len())
+ query.lit(segments[0])
+ for i in 0..values.len() {
+    query.push_val(values[i].clone())
+    query.lit(segments[i+1])
+ }
+ query.finish()
+}
+
+priv fn record_time(g: Record,profile: str,result: Vec<str>) needs { sql.Db,Mac } fails { sql.Error } {
+ let elapsed=std.num.parse_i64(result[0]) ?? 0
+ if elapsed<0 { return }
+ let now=host("date")
+ let session=host("uuid")
+ sql.tx(|mut tx: sql.Tx| -> () {
+    let _ = tx.exec(bound("INSERT INTO play_sessions VALUES(?,?,?,?,?,?)",[sql.text(session),sql.text(g.id),sql.text(profile),sql.text(now),sql.int(elapsed),sql.text(result[1])]))?
+    let _ = tx.exec(bound("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(elapsed),sql.text(now),sql.text(g.id)]))?
+ })?
+}
+
+priv fn nx_import(id: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ if !hex(id,64) { return "Ungültige Installation" }
+ let row=host("nx\tresolve\t$id").split("\t")
+ if field(row,0)!=id || field(row,7)!="1" || !hex(field(row,2),16) || row.len()<11 { return "Installation unvollständig · Erneut suchen" }
+ if sql.scalar<i64>("SELECT count(*) FROM games WHERE id=?",[sql.text(id)])?>0 { return "Bereits importiert" }
+ let _ = host("progress\tNintendo-Katalog prüfen …")
+ let provider=host("switchArt\tinfo\t${row[2]}\t").split("\t")
+ if field(provider,0).is_empty() && host("system\tonline")=="1" { provider=host("switchArt\tfetch\t${row[2]}\t").split("\t") }
+ let title=if field(provider,0).is_empty() { row[1].clone() } else { field(provider,0) }
+ sql.tx(|mut tx: sql.Tx| -> () {
+    let _ = tx.exec(bound("INSERT INTO games(id,title,path,cover,tid) VALUES(?,?,?,?,?)",[sql.text(id),sql.text(title),sql.text(row[4]),sql.text(if field(provider,1).is_empty() { row[5].clone() } else { "" }),sql.text("nx${row[2]}")]))?
+    let _ = tx.exec(bound("INSERT INTO editions VALUES(?,?,?,'NXNative',?,?)",[sql.text(id),sql.text(id),sql.text(row[2]),sql.text(row[3]),sql.text(row[8])]))?
+    let _ = tx.exec(bound("INSERT INTO presentation(id) VALUES(?)",[sql.text(id)]))?
+ })?
+ "Nintendo Switch · Importiert"
+}
+
+priv struct SaveProfile {
+ scope: str = ""
+ runtime: str
+ version: str
+ profile: str
+ path: str
+}
+
+priv fn target_save(root: str,g: Record) -> SaveProfile needs { Mac,sql.Db } fails { sql.Error } {
+ let unavailable=SaveProfile { runtime:"",version:"",profile:"",path:"" }
+ let selected=setting("profile-${g.id}")?
+ if g.tid.starts_with("nx") {
+   let row=host("nx\tresolve\t${g.id}").split("\t")
+   if field(row,0)!=g.id || field(row,7)!="1" || "nx${field(row,2)}"!=g.tid { return unavailable }
+   let version=host("versionKey\t${field(row,8)}\t${field(row,3)}")
+   if !hex(field(row,12),64) { return unavailable }
+   return SaveProfile { scope:field(row,12),runtime:"nxnative",version:version,profile:"default",path:field(row,6) }
+ }
+ if valid_title(g.tid) && (selected=="native" || (selected.is_empty() && origin_default()?=="native")) {
+   let src=source_info()?.split("\t")
+   return SaveProfile { runtime:"sora",version:field(src,2),profile:"native",path:save_path(field(src,0),g.tid) }
+ }
+ if g.tid=="gba" && selected.is_empty() {
+   let version=host("appVersion\t${host("profile\tmgba\t")}")
+   return SaveProfile { runtime:"mgba",version:version,profile:"default",path:"$root/Sessions/${g.id}/Saves" }
+ }
+ if g.tid=="app" || (!selected.is_empty() && selected!="native" && selected!="isolated") {
+   let spec=profile_choice(g)?.split("|")
+   let key=if selected.is_empty() { "app" } else { selected.clone() }
+   let version=host("hash\t${field(spec,0)}")
+   return SaveProfile { runtime:"custom",version:version,profile:key.clone(),path:setting("savedir-${g.id}-$key")? }
+ }
+ unavailable
+}
+
+priv fn vault_call(g: Record,t: SaveProfile,op: str,value: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ if t.runtime=="custom" && host("dedicated\t${t.path}")!="1" { return "Separaten Spielstandordner prüfen" }
+ if t.path.is_empty() || t.version.is_empty() { return "Kein geprüfter Speicherordner" }
+ let device=setting("device")?
+ let active=setting("allow-${g.id}-${t.runtime}-${t.profile}")?=="1"
+ let cloud=if op!="audit" && active && setting("paused")?!="1" { setting("vault-folder")? } else { "" }
+ if !cloud.is_empty() && t.runtime=="nxnative" {
+   let row=host("nx\tresolve\t${g.id}").split("\t")
+   if field(row,11)!="0" { return "REN-Synchronisation prüfen · Doppelten Abgleich vermeiden" }
+ }
+ let scope=if t.scope.is_empty() { g.id.clone() } else { t.scope.clone() }
+ let result=host("vault\t$op\t$scope\t${t.runtime}\t${t.version}\t${t.profile}\t$device\t${t.path}\t$cloud\t$value\t${g.tid}")
+ if result.is_empty() && (op=="backup" || op=="before" || op=="after" || op=="sync" || op=="restore" || op=="import") {
+    store("watch-${g.id}","${t.runtime}/${t.profile}/${t.version}")?
+ }
+ result
+}
+
+priv fn nx_session(root: str,g: Record) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ let t=target_save(root,g)?
+ if t.runtime!="nxnative" || host("nx\tidle\t${g.id}")!="1" { return "REN läuft bereits oder Installation fehlt" }
+ let review="nx-review-${t.scope}"
+ if setting(review)?=="1" { return "Sitzung unterbrochen · Spielstände prüfen und sichern" }
+ let _ = host("progress\tSpeicherstand prüfen …")
+ let err=vault_call(g,t,"before","")?
+ if !err.is_empty() { return err }
+ store(review,"1")?
+ let answer=host("nx\tlaunch\t${g.id}")
+ let result=answer.split("\t")
+ if result.len()!=2 { return if answer.is_empty() { "Start nicht bestätigt" } else { answer.clone() } }
+ record_time(g,"nxnative",result)?
+ if result[1]!="0" || host("nx\tidle\t${g.id}")!="1" { return "Sitzung unvollständig · Keine automatische Übernahme" }
+ let issue=vault_call(g,t,"after","")?
+ if !issue.is_empty() { return issue }
+ store(review,"")?
+ "Sitzung beendet · ${vault_call(g,t,"status","")?}"
+}
+
+priv fn manage_save(root: str,g: Record,op: str,value: str) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ let t=target_save(root,g)?
+ if t.runtime.is_empty() { return "Speicherprofil fehlt" }
+ if op=="directory" {
+   if t.runtime!="custom" || host("dedicated\t$value")!="1" { return "Separaten Spielstandordner auswählen" }
+   if !t.path.is_empty() { return "Ordner bereits zugeordnet" }
+   let registrations=sql.query_as<Custom>("SELECT k AS key,v AS spec FROM prefs WHERE k LIKE 'savedir-%'",[])?
+   for r in registrations {
+       if host("overlap\t$value\t${r.spec}")=="1" { return "Dieser Ordner ist einem anderen Profil zugeordnet" }
+   }
+   store("savedir-${g.id}-${t.profile}",value)?
+   store("allow-${g.id}-${t.runtime}-${t.profile}","")?
+   return "Lokaler Speicherordner registriert"
+ }
+ if t.path.is_empty() { return "Kein Speicherordner" }
+ if op=="show" { let _ = host("reveal\t${t.path}"); return "" }
+ if op=="allow" {
+   if value=="1" && setting("vault-folder")?.is_empty() { return "Zuerst unter iCloud & Speicher einen Ordner wählen" }
+   store("allow-${g.id}-${t.runtime}-${t.profile}",if value=="1" { "1" } else { "" })?
+   return "Auswahl gespeichert"
+ }
+ if t.runtime=="nxnative" && host("nx\tidle\t${g.id}")!="1" { return "Spiel zuerst beenden" }
+ if t.runtime=="sora" {
+   let issue=native_check()?
+   if !issue.is_empty() { return issue }
+   let base=field(source_info()?.split("\t"),0)
+   if host("lock\t$base")!="1" { return "Profil gesperrt" }
+   let problem=host("guard\tbefore\t$base\t${g.id}\t${g.tid}")
+   if !problem.is_empty() && !(op=="restore" && problem.starts_with("SORA · Leere Spieldaten")) { return problem }
+ } else {
+   if host("lock\t$root/Sessions/${g.id}")!="1" { return "Sitzung läuft" }
+   if t.runtime!="nxnative" && host("idle\t${field(profile_choice(g)?.split("|"),0)}")!="1" { return "Anwendung zuerst beenden" }
+ }
+ let err=vault_call(g,t,op,value)?
+ if !err.is_empty() { return err }
+ if op=="export" {
+    let scope=if t.scope.is_empty() { g.id.clone() } else { t.scope.clone() }
+    let _ = host("reveal\t$root/Exports/$scope/$value")
+    return "Sicherung exportiert"
+ }
+ if (op=="backup" || op=="restore") && t.runtime=="sora" { store("native-review-${g.tid}","")? }
+ if (op=="backup" || op=="restore") && (t.runtime=="mgba" || t.runtime=="custom") { store("external-review-${g.id}-${setting("profile-${g.id}")?}","")? }
+ if (op=="backup" || op=="restore") && t.runtime=="nxnative" { store("nx-review-${t.scope}","")? }
+ vault_call(g,t,"status","")?
+}

@@ -6,6 +6,11 @@
 #import <ImageIO/ImageIO.h>
 #import <os/log.h>
 
+extern NSString *KSwitchArt(NSString *,NSArray *);
+extern NSString *KShare(NSString *,NSArray *);
+extern NSString *KVault(NSString *,NSArray *);
+extern NSString *KNX(NSString *,NSArray *);
+extern NSString *KSystem(NSString *,NSArray *);
 extern BOOL KSafePath(NSString *);
 extern NSString *KROM(NSString *,NSString *);
 extern NSString *KPack(NSString *,NSString *);
@@ -69,8 +74,8 @@ static NSString *choose(NSString *kind) {
         return [a runModal]==NSAlertFirstButtonReturn ? f.stringValue : nil;
     }
     NSOpenPanel *p=NSOpenPanel.openPanel;
-    p.canChooseDirectories=[kind isEqual:@"cloud"] || [kind isEqual:@"folder"] || [kind isEqual:@"importPack"] || [kind isEqual:@"importMod"];
-    p.canCreateDirectories=[kind isEqual:@"cloud"];
+    p.canChooseDirectories=[@[@"vault-directory",@"vaultFolder",@"vault-import"] containsObject:kind] || [kind isEqual:@"cloud"] || [kind isEqual:@"folder"] || [kind isEqual:@"importPack"] || [kind isEqual:@"importMod"];
+    p.canCreateDirectories=[kind isEqual:@"vaultFolder"] || [kind isEqual:@"cloud"];
     p.canChooseFiles=!p.canChooseDirectories;
     p.prompt=@"Auswählen";
     if ([p runModal]!=NSModalResponseOK) return nil;
@@ -82,11 +87,18 @@ static NSString *choose(NSString *kind) {
 static void submit(NSString *kind,NSString *game,NSString *value) {
     if (working) return;
     if ([kind isEqual:@"credentials"]) { pending=[@"status\t" stringByAppendingString:KCatalog(root(),@"",@"credentials",@"")]; return; }
-    if ([@[@"rename",@"cloud",@"emulator",@"import",@"folder",@"cover",@"newProfile",@"limit",@"importPack",@"importMod",@"manualHero",@"manualLogo",@"standalone"] containsObject:kind]) {
+    if ([@[@"vaultFolder",@"vault-directory",@"vault-import",@"rename",@"cloud",@"emulator",@"import",@"folder",@"cover",@"newProfile",@"limit",@"importPack",@"importMod",@"manualHero",@"manualLogo",@"standalone"] containsObject:kind]) {
         value=choose(kind);
         if (!value.length) return;
     }
     if (!clean(value)) { pending=@"status\tUngültige Eingabe"; return; }
+    if ([@[@"vault-restore",@"vault-import",@"vault-directory"] containsObject:kind] || ([kind isEqual:@"vault-allow"] && [value isEqual:@"1"])) {
+        NSAlert *prompt=[NSAlert new];
+        prompt.messageText= [kind isEqual:@"vault-directory"]?@"Nur diesen Spielstandordner verwalten?":([kind isEqual:@"vault-allow"]?@"Abgleich für dieses Spiel aktivieren?":@"Diesen Stand übernehmen?");
+        prompt.informativeText=[kind isEqual:@"vault-directory"]?@"Wähle ausschließlich einen eigenen Ordner für Spielstände. Bei Wiederherstellung wird der gesamte Inhalt ersetzt.":([kind isEqual:@"vault-allow"]?@"Beim Abgleich werden kompatible Spielstände in den gewählten Ordner geschrieben und neuere Stände bei eindeutiger Historie übernommen.":@"Das Spiel muss geschlossen sein. Der aktuelle Stand wird vor dem Austausch gesichert.");
+        [prompt addButtonWithTitle:@"Bestätigen"]; [prompt addButtonWithTitle:@"Abbrechen"];
+        if([prompt runModal]!=NSAlertFirstButtonReturn)return;
+    }
     if ([kind isEqual:@"publishGame"] || [kind isEqual:@"removePack"] || [kind isEqual:@"removeMod"]) {
         NSAlert *a=[NSAlert new];
         a.messageText=[kind isEqual:@"publishGame"]?@"Dieses Spiel in den ausgewählten Cloud-Ordner kopieren?":@"Paket deaktivieren und lokal archivieren?";
@@ -129,19 +141,22 @@ static NSString *launch(NSString *exe,NSString *rom,NSString *dir,BOOL native,BO
     NSMutableDictionary *env=[NSProcessInfo.processInfo.environment mutableCopy];
     [env removeObjectForKey:@"KAIRO_PROGRESS"];
     [env removeObjectsForKeys:@[@"KAIRO_NATIVE_PROFILE",@"KAIRO_TEXTURES",@"KAIRO_SORA_PREFS",@"KAIRO_FRESH_SHADERS"]];
-    if(native){
+    NSBundle *bundle=[NSBundle bundleWithPath:exe.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent];
+    BOOL upstream=native && !env[@"KAIRO_TEST_ROOT"] && [bundle.bundleIdentifier isEqual:@"com.kocunu.sora"] && [[bundle objectForInfoDictionaryKey:@"SORALaunchProtocol"] integerValue]==1;
+    if(native && !upstream){
         if(fresh)env[@"KAIRO_FRESH_SHADERS"]=@"1";
         env[@"KAIRO_NATIVE_PROFILE"]=@"1";
         if(env[@"KAIRO_TEST_ROOT"]){ env[@"KAIRO_SORA_PREFS"]=PATH(root(),@"SORA.plist"); env[@"HOME"]=root(); env[@"CFFIXED_USER_HOME"]=root(); }
-    } else env[@"KAIRO_TEXTURES"]=textures?@"1":@"0";
+    } else if(!upstream) env[@"KAIRO_TEXTURES"]=textures?@"1":@"0";
     task.environment=env;
     task.arguments=@[@"--kairo-rom",rom,@"--kairo-root",dir];
+    if(upstream)task.arguments=fresh?@[@"--sora-rom",rom,@"--fresh-shaders"]:@[@"--sora-rom",rom];
     NSPipe *pipe=NSPipe.pipe; task.standardOutput=pipe; task.standardError=NSFileHandle.fileHandleWithNullDevice;
     if (![task launchAndReturnError:NULL]) return @"";
     NSFileHandle *read=pipe.fileHandleForReading;
     double start=0;
     NSMutableData *buf=[NSMutableData data];
-    NSData *tag=[@"KAIRO_STARTED" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *tag=[(upstream?@"SORA_STARTED":@"KAIRO_STARTED") dataUsingEncoding:NSUTF8StringEncoding];
     while (YES) {
         @autoreleasepool {
             NSData *d=read.availableData;
@@ -163,6 +178,12 @@ static NSString *request(NSArray<NSString *> *parts) {
     if (!parts.count) return nil;
     NSString *op=parts[0], *a=parts.count>1?parts[1]:@"", *b=parts.count>2?parts[2]:@"", *c=parts.count>3?parts[3]:@"";
 #define IS(x) [op isEqual:@x]
+    if (IS("switchArt")) return KSwitchArt(root(),parts);
+    if (IS("nx")) return KNX(root(),parts);
+    if (IS("share")) return KShare(root(),parts) ?: @"";
+    if (IS("vault")) return KVault(root(),parts);
+    if (IS("system") && [a isEqual:@"hint"]) return KSystem(@"",parts);
+    if (IS("overlap") || IS("system") || IS("idle") || IS("versionKey") || IS("appVersion") || IS("dedicated")) return KSystem(root(),parts);
     if (IS("catalog")) return KCatalog(root(),a,b,c);
     if (IS("packs")) {
         NSString *answer=KPacks(root(),parts);

@@ -81,6 +81,7 @@ test "SORA path preserves title padding and rejects unsafe identifiers" {
 }
 
 pub fn platform_for(g: Record) -> str {
+    if g.tid.starts_with("nx") { return "Nintendo Switch" }
     if g.tid=="gba" { return "Game Boy Advance" }
     if g.tid=="app" { return "macOS" }
     "Nintendo 3DS"
@@ -98,7 +99,7 @@ pub fn profile_choice(g: Record) -> str needs { Mac,sql.Db } fails { sql.Error }
     if g.tid=="gba" {
         let path = host("profile\tmgba\t")
         if path.is_empty() { return "" }
-        return "$path|-C|savegamePath={root}|-C|savestatePath={root}|{rom}"
+        return "$path|-C|savegamePath={root}/Saves|-C|savestatePath={root}|{rom}"
     }
     ""
 }
@@ -146,11 +147,30 @@ pub fn external_session(root: str,g: Record,profile: str) -> str needs { Mac,sql
         let err = host("stage\t$source\t$rom\t${g.id}")
         if !err.is_empty() { return err }
     } else if host("hash\t$profile")!=g.id { return "Die Anwendung wurde geändert. Bitte erneut importieren." }
+    let saved=target_save(root,g)?
+    let review="external-review-${g.id}-$chosen"
+    if !saved.path.is_empty() {
+        if setting(review)?=="1" { return "Vorherige Sitzung prüfen und manuell sichern" }
+        if host("idle\t${field(profile.split("|"),0)}")!="1" { return "Anwendung bereits geöffnet" }
+        if saved.runtime=="mgba" {
+            let legacy=host("system\tlegacy\t$dir")
+            if !legacy.is_empty() { return legacy }
+        }
+        let err=vault_call(g,saved,"before","")?
+        if !err.is_empty() { return err }
+        store(review,"1")?
+    }
     let result = host("profile\trun\t$profile\t$rom\t$dir").split("\t")
     if result.len()!=2 { return "Start fehlgeschlagen" }
-    let elapsed = std.num.parse_i64(result[0]) ?? 0
+    record_time(g,if g.tid=="app" { "macOS" } else if chosen.is_empty() { "mgba" } else { chosen.clone() },result)?
     if result[1]!="0" { return "Anwendung unerwartet beendet" }
-    let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(elapsed),sql.text(host("date")),sql.text(g.id)])?
+    if !saved.path.is_empty() {
+        if host("idle\t${field(profile.split("|"),0)}")!="1" { return "Anwendung noch aktiv" }
+        let issue=vault_call(g,saved,"after","")?
+        if !issue.is_empty() { return issue }
+        store(review,"")?
+        return "Sitzung beendet · Daten geprüft"
+    }
     "Sitzung beendet · Spielstände werden vom Profil verwaltet"
 }
 
@@ -199,6 +219,9 @@ priv fn existing_session(g: Record,cloud: str,backup: bool,fresh: bool) -> str n
     if host("lock\t$base")!="1" { return "SORA-Daten gesperrt" }
     let before=host("guard\tbefore\t$base\t${g.id}\t${g.tid}")
     if !before.is_empty() { return before }
+    let target=target_save("",g)?
+    let verify=vault_call(g,target,if backup { "backup" } else { "before" },"")?
+    if !verify.is_empty() { return verify }
     if backup {
         store(review,"")?
         return "Prüfung abgeschlossen · Alle gefundenen Daten lokal gesichert"
@@ -208,12 +231,13 @@ priv fn existing_session(g: Record,cloud: str,backup: bool,fresh: bool) -> str n
     let op=if fresh { "freshLaunch" } else { "nativeLaunch" }
     let elapsed=host("$op\t$exe\t$rom\t$base").split("\t")
     if elapsed.len()!=2 { return "SORA-Start nicht bestätigt · Daten prüfen" }
-    let seconds=std.num.parse_i64(elapsed[0]) ?? 0
-    let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(seconds),sql.text(host("date")),sql.text(g.id)])?
+    record_time(g,"sora-native",elapsed)?
     if elapsed[1]!="0" { return "SORA unerwartet beendet · Sicherung vor dem Start bleibt erhalten" }
     if host("lock\t$base")!="1" { return "SORA-Daten noch gesperrt" }
     let after=host("guard\tafter\t$base\t${g.id}\t${g.tid}")
     if !after.is_empty() { return after }
+    let issue=vault_call(g,target,"after","")?
+    if !issue.is_empty() { return issue }
     store(review,"")?
     "SORA beendet · Lokale Prüfung abgeschlossen"
 }

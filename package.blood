@@ -15,6 +15,6 @@ Package {
  grants: [Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] }]
  ffi: Ffi {
  symbols: ["kairo_*"]
- macos: Link { c_sources: ["native/bridge.m","native/sora.m","native/saveguard.m","native/cloud.m","native/rom.m","native/archive.m","native/storage.m","native/images.m","native/profiles.m","native/packs.m","native/catalog.m"], frameworks: ["AppKit","Security","ImageIO"], c_flags: ["-fobjc-arc"] }
+ macos: Link { c_sources: ["native/bridge.m","native/nx.m","native/vault.m","native/share.m","native/system.m","native/sora.m","native/saveguard.m","native/cloud.m","native/rom.m","native/archive.m","native/storage.m","native/images.m","native/profiles.m","native/packs.m","native/catalog.m","native/switchart.m"], frameworks: ["AppKit","Security","ImageIO"], c_flags: ["-fobjc-arc"] }
  }
 }

@@ -72,6 +72,7 @@ NSString *KSora(NSString *root,NSArray<NSString*> *parts) {
     if([op isEqual:@"installed"]) return (directory(base) || stock(root,@""))?@"1":@"0";
     if([op isEqual:@"overview"] || [op isEqual:@"preflight"]) {
         NSBundle *a=stock(root,x),*b=adapter(y);
+        if(!test() && !y.length && [[a objectForInfoDictionaryKey:@"SORALaunchProtocol"] integerValue]==1)b=a;
         NSDictionary *settings=prefs(root);
         if([op isEqual:@"preflight"]) {
             if(!directory(base))return @"SORA-Datenordner fehlt · Profil prüfen";

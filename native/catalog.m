@@ -441,3 +441,8 @@ static NSString *grid(NSMutableDictionary *entry,NSString *dir) {
     entry[@"source"]=@"Nintendo EU · GameTDB · SteamGridDB";
     return @"Artworks aktualisiert";
 }
+
+// Share the worker's bounded transport and ImageIO validation across providers.
+// The Switch adapter sends only verified numeric title IDs to Nintendo.
+NSData *KSwitchJSON(NSString *url) { return request(url,nil,1<<20); }
+NSString *KSwitchImage(NSString *dir,NSString *url) { return asset(dir,url); }

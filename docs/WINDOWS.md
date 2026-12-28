@@ -1,5 +1,22 @@
 # Windows 11 x86-64 feasibility
 
+## Unified Library 0.3.0
+
+This is a source review. The earlier object-generation results below apply to earlier revisions. A Windows executable, a physical device transfer and a successful load in a Windows game remain unverified.
+
+### Runtime boundaries
+
+Keep the SQLite library, session tracking, absolute installation paths and launch configuration on each machine. Preserve the Blood request and response contract in `src/runtime.blood` when replacing the native adapter. Windows needs its own discovery, process ownership checks, file coordination and cloud availability reporting. Closing a launcher window is insufficient evidence that the game has stopped writing.
+
+`native/nx.m` inspects macOS bundles and monitors the launcher and game host. Its supported first-account save identity includes the domain, bundle identifier, title ID, game and runtime versions and both executable digests. A different build can therefore produce a different identity. Never translate this identity into a Windows game by matching the display title. Register Windows installations separately. Keep macOS applications, shader caches and input preferences local.
+
+### Save interchange gates
+
+1. Verify the SHA-256 digest of the original UTF-8 JSON bytes before parsing the schema 1 record from `native/vault.m`. Re-encoding JSON can change its digest. Verify every referenced object and parent before selecting a head. Checksums detect corruption but provide no publisher authentication.
+2. Preserve scope, installation digest, architecture, device, creation time in Unix seconds, parents and relative file manifest. Require documented compatibility and a successful isolated load on the destination before allowing cross-runtime or cross-architecture imports. An architecture field alone proves nothing about compatibility. Keep unknown formats and machine states separate.
+3. Before materializing a tree on Windows, reject rooted paths, traversal, reserved device names, alternate streams, trailing dots or spaces, reparse points and names that collide on the destination volume. Reject the entire snapshot if any path is unsafe or unrepresentable.
+4. Hydrate files through the Windows provider and verify a local staging tree outside the sync root. Preserve the outgoing tree. Test interrupted swaps, full disks, conflicting heads and offline edits with isolated data on real Windows storage. Report upload confirmation only when the provider supplies it.
+
 ## Toolchain decision, 2026-12-28
 
 The official [latest release](https://github.com/anomalyco/blood/releases/latest) and GitHub release API both returned [v0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) during this review. A Windows x86-64 compiler archive is among its assets. No newer released version was available to evaluate. The development branch has advanced, so stay on the tested pin. Future upgrades need a separate checkout and database compatibility, artwork, UI input, storage and benchmark gates before integration.

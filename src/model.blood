@@ -64,11 +64,25 @@ pub fn refresh(mut s: State) needs { Mac } {
       "busy" => { s.status = f[1].clone(); s.busy = true },
       "cloud" => s.cloud = f[1].clone(),
       "emulator" => s.emulator = f[1].clone(),
-      "clear" => { s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
+      "clear" => { s.preview=[]; s.save=[]; s.snapshots=[]; s.games = []; s.versions = []; s.variants=[]; s.profiles=[] },
       "resetVersions" => s.versions=[],
       "version" => s.versions.push(f[1].clone()),
       "variant" => s.variants.push(f.clone()),
       "profile" => s.profiles.push(f.clone()),
+      "resetNX" => { s.detected=[]; s.scanned=true }
+      "nx" => s.detected.push(f.clone())
+      "preview" => s.preview=f.clone()
+      "snapshot" => s.snapshots.push(f.clone())
+      "saveProfile" => s.save=f.clone()
+      "usage" => s.usage=f.clone()
+      "options" => {
+        if s.options.is_empty() { s.route=std.num.parse_u64(field(f,2)) ?? 0 }
+        s.options=f.clone()
+        s.layout=std.num.parse_u64(field(f,3)) ?? 0
+        s.square=s.layout==0
+        s.scale=std.num.parse_u64(field(f,4)) ?? 1
+        s.alphabetic=field(f,5)=="1"
+      }
       "source" => s.source=f.clone(),
       "origin" => origin=f.clone(),
       "totals" => s.totals=f.clone(),
