@@ -196,7 +196,6 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
             button(mut v,p,"Speicher",.Panel("storage"),false)
         }
         if g.tid!="app" { button(mut v,p,"Profil",.Panel("profile"),false) }
-        
     }
     let side=(width*0.215).min(248.0)
     v.row("description",ui.Box { gap:26.0 }) { mut v =>

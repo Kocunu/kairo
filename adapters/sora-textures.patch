@@ -17,6 +17,3 @@ index fb2950e..957c88d 100644
 +        launch_overrides.useCustomTextures = @YES;
 +    }
      if (launch_overrides && !launch_overrides.hasAnyOverride) {
--- 
-2.54.0 (Apple Git-157)
-
