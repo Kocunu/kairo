@@ -523,3 +523,36 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
     }
     0u8
 }
+
+test "library navigation and Play dispatch via pointer input" {
+    let s = State {}
+    s.games.push(Game { id:"fixture", title:"Test", platform:"System", cover:"", path:"", last:"", time:"", sync:"", favorite:false,local:true })
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.open<Event>(512,1140.0,740.0)
+    let text = ui.OutlineText { advance: 8.5 }
+    select_rows(mut s)
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 70.0,y: 154.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 70.0,y: 154.0 },draw,on_event)
+    assert s.route==1
+    select_rows(mut s)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 310.0,y: 205.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 310.0,y: 205.0 },draw,on_event)
+    assert s.selected=="fixture"
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,text,draw)
+    w.input_with(mut s,.Down { x: 608.0,y: 201.0 },draw,on_event)
+    w.input_with(mut s,.Up { x: 608.0,y: 201.0 },draw,on_event)
+    assert s.job=="play"
+}
+
+test "arbitrary page index clamps to available result set" {
+    verify.property(seed: 494, trials: 200) { mut t =>
+        let state = State { page: t.draw<u32>().to_u64(), route: 1 }
+        state.games.push(Game { id:"fixture", title:"Test", platform:"System", cover:"", path:"", last:"", time:"", sync:"", favorite:false,local:true })
+        select_rows(mut state)
+        state.page * PAGE < state.rows.len()
+    }
+}

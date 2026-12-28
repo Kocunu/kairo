@@ -212,20 +212,24 @@ pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> 
  }
  if host("lock\t$base")!="1" { return "Sitzung läuft oder Verzeichnis gesperrt" }
  let result = reconcile(root,g,exe,cloud,kind,value)?
- if (kind=="restore" && result.starts_with("Wiederhergestellt")) || (kind=="backup" && (result=="Lokal gespeichert" || result=="Upload bestätigt" || result=="Keine Sicherung" || result=="In iCloud-Ordner geschrieben")) { store(review,"")? }
+ if (kind=="restore" && result.starts_with("Wiederhergestellt")) || (kind=="backup" && (result=="Lokal gespeichert" || result=="Upload bestätigt" || result=="Upload läuft" || result=="Keine Sicherung" || result=="In iCloud-Ordner geschrieben")) { store(review,"")? }
  let _ = host("unlock")
  if kind!="play" || !result.is_empty() { return result }
  store(review,"1")?
  let elapsed = launch(exe,rom,base).split("\t")
- if elapsed.len()!=2 { return "Spielstart fehlgeschlagen" }
+ if elapsed.len()!=2 {
+    store("sync-${g.id}","Prüfung erforderlich")?
+    return "Spielstart nicht bestätigt · Spielstand prüfen"
+ }
  let seconds = std.num.parse_i64(elapsed[0]) ?? 0
  let now = host("date")
  let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(seconds),sql.text(now),sql.text(g.id)])?
  if host("lock\t$base")!="1" { return "Spielstand noch gesperrt" }
  if elapsed[1]!="0" {
     let save = save_path(base,g.tid)
-    let _ = host("pack\t$save\t$root/Quarantine/${g.id}/${token()}")
+    let quarantine = host("pack\t$save\t$root/Quarantine/${g.id}/${token()}")
     store("sync-${g.id}","Prüfung erforderlich")?
+    if !quarantine.is_empty() && quarantine!="Leer" { return "Absturz · Sicherungsfehler · $quarantine" }
     return "SORA unerwartet beendet · Keine Synchronisation"
  }
  store(review,"")?

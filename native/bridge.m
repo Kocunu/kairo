@@ -3,6 +3,7 @@
 #import <sys/file.h>
 #import <unistd.h>
 #import <ImageIO/ImageIO.h>
+#import <os/log.h>
 
 extern BOOL KSafePath(NSString *);
 extern NSString *KROM(NSString *,NSString *);
@@ -139,13 +140,16 @@ static NSString *request(NSArray<NSString *> *parts) {
 #define IS(x) [op isEqual:@x]
     if (IS("reduce")) return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion?@"1":@"0";
     if (IS("contrast")) return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast?@"1":@"0";
+    if (IS("dbError")) {
+        os_log_error(OS_LOG_DEFAULT,"Kairo library transaction or response failed");
+        return nil;
+    }
     if (IS("playID")) {
         NSArray *args=NSProcessInfo.processInfo.arguments;
         return args.count==3 && [args[1] isEqual:@"--play"] ? args[2] : nil;
     }
     if (IS("snapshot")) return NSProcessInfo.processInfo.environment[@"KAIRO_SNAPSHOT"];
     if (IS("route")) return NSProcessInfo.processInfo.environment[@"KAIRO_ROUTE"];
-    if (IS("valid")) return clean(a)?@"1":@"0";
     if (IS("poll")) {
         static BOOL initial;
         if (!initial) { initial=YES; submit(@"load",@"",@""); }
