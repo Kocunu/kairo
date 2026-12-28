@@ -1,0 +1,81 @@
+namespace kairo
+
+/// Only explicitly supported adapters may construct process arguments.
+pub struct Profile {
+    pub name: str
+    pub platform: str
+    pub formats: Vec<str>
+    pub executable: str
+}
+
+pub fn sora(exe: str) -> Profile {
+    Profile { name: "SORA", platform: "Nintendo 3DS", formats: [".3ds", ".cci"], executable: exe.clone() }
+}
+
+pub fn Profile.accepts(profile: Profile, path: str) -> bool {
+    let lower = std.text.lower(path)
+    for suffix in profile.formats {
+        if lower.ends_with(suffix) { return true }
+    }
+    false
+}
+
+pub fn supported(path: str) -> bool needs { Mac } { sora("").accepts(path) }
+
+priv fn valid_title(tid: str) -> bool {
+    if tid.len != 16 || tid == "0000000000000000" { return false }
+    for i in 0..16 {
+        if !std.text.is_ascii_hexdigit(std.text.byte(tid, i)) { return false }
+    }
+    true
+}
+
+pub fn save_path(base: str, tid: str) -> str {
+    if base.is_empty() || !valid_title(tid) { return "" }
+    let bytes = std.bytes.of_str(std.text.lower(tid))
+    let hi = std.text.from_utf8_lossy(bytes.view_of()[0..8])
+    let lo = std.text.from_utf8_lossy(bytes.view_of()[8..16])
+    let zero = "00000000000000000000000000000000"
+    "$base/sdmc/Nintendo 3DS/$zero/$zero/title/$hi/$lo/data"
+}
+
+pub fn texture_path(base: str, tid: str) -> str {
+    if base.is_empty() || !valid_title(tid) { return "" }
+    let title = std.text.upper(tid)
+    "$base/load/textures/$title"
+}
+
+pub fn validate(exe: str) -> bool needs { Mac } {
+    { !exe.is_empty() && !host("check\t$exe").is_empty() }
+}
+
+pub fn detect() -> str needs { Mac } { { host("default") } }
+
+pub fn launch(exe: str, rom: str, base: str) -> str needs { Mac } {
+    { host("launch\t$exe\t$rom\t$base") }
+}
+
+/// Optional catalog integrations return a suggestion. The library owns edits.
+pub struct Metadata {
+    pub title: str
+    pub cover_url: str
+}
+pub trait MetadataProvider {
+    fn lookup(provider: Self, platform: str, title: str) -> Option<Metadata>
+}
+
+test "SORA recognizes supported cartridges irrespective of case" {
+    let profile = sora("")
+    assert profile.accepts("/library/title.3DS")
+    assert profile.accepts("Game.Cci")
+    assert !profile.accepts("Game.3ds.zip")
+    assert !profile.accepts("update.cia")
+}
+
+test "SORA path preserves title padding and rejects unsafe identifiers" {
+    let zero = "00000000000000000000000000000000"
+    assert save_path("/root", "0004000000ABCDEF") == "/root/sdmc/Nintendo 3DS/$zero/$zero/title/00040000/00abcdef/data"
+    assert save_path("/root", "../../0000000000").is_empty()
+    assert save_path("/root", "").is_empty()
+    assert texture_path("/root", "0004000000abcdef") == "/root/load/textures/0004000000ABCDEF"
+}

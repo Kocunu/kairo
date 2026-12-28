@@ -1,0 +1,58 @@
+namespace kairo
+
+pub struct Game {
+ pub id: str
+ pub title: str
+ pub platform: str
+ pub cover: str
+ pub path: str
+ pub last: str
+ pub time: str
+ pub sync: str
+ pub favorite: bool
+ pub local: bool
+}
+
+pub extern service Mac {
+ fn request(input: [u8]) -> u64 = "kairo_request";
+ fn read(mut output: [u8]) = "kairo_read";
+ fn image(key: [u8], mut out: [u8]) -> u8 = "kairo_image";
+ fn theme() -> u8 = "kairo_theme";
+}
+pub fn host(request: str) -> str needs { Mac } {
+ {
+    let n = Mac.request(std.bytes.of_str(request).view_of())
+    if n == 0 { return "" }
+    let b = std.bytes.Bytes.zeroed(n)
+    Mac.read(mut b.slice_mut(0,n))
+    b.to_str() ?? "Fehler bei der Textkodierung"
+ }
+}
+pub fn dark() -> bool needs { Mac } { { Mac.theme() == 1 } }
+pub fn pixels(key: str, mut data: [u8]) -> bool needs { Mac } {
+ { Mac.image(std.bytes.of_str(key).view_of(),mut data) == 1 }
+}
+pub fn action(kind: str,id: str,value: str) needs { Mac } {
+ let _ = host("action\t$kind\t$id\t$value")
+}
+pub fn refresh(mut s: State) needs { Mac } {
+ let update = host("poll")
+ if update.is_empty() { return }
+ s.revision += 1
+ for line in update.lines() {
+    let f = line.split("\t")
+    if f.len() < 2 { continue }
+    match f[0] {
+      "status" => { s.status = f[1].clone(); s.busy = false },
+      "busy" => { s.status = f[1].clone(); s.busy = true },
+      "cloud" => s.cloud = f[1].clone(),
+      "emulator" => s.emulator = f[1].clone(),
+      "clear" => { s.games = []; s.versions = [] },
+      "version" => s.versions.push(f[1].clone()),
+      "game" => if f.len() == 11 {
+        s.games.push(Game { id: f[1].clone(), title: f[2].clone(), platform: f[3].clone(), cover: f[4].clone(), path: f[5].clone(), last: f[6].clone(), time: f[7].clone(), sync: f[8].clone(), favorite: f[9]=="1", local: f[10]=="1" })
+      },
+      _ => (),
+    }
+ }
+}

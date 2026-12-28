@@ -1,0 +1,19 @@
+
+// Appended to a temporary copy of ui.blood to exercise its private search function.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for n in [100u64,1000u64,10000u64] {
+            let state = State { query: "lE 9", route: 1 }
+            for i in 0..n {
+                state.games.push(Game { id:"$i", title:"Sample $i", platform:"Test", cover:"", path:"", last:"", time:"", sync:"", favorite:false,local:true })
+            }
+            select_rows(mut state)
+            if state.rows.len() == 0 { return 1 }
+            let start = std.sys.Clock.now()
+            for _ in 0..50 { select_rows(mut state) }
+            let elapsed = std.sys.Clock.now() - start
+            std.sys.Stdio.write_out("$n $elapsed ${state.rows.len()}\n") catch { _ => { return 1 } }
+        }
+        0
+    }
+}
