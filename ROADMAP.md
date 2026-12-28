@@ -2,7 +2,7 @@
 
 ## Phase 0 exit review
 
-M0–M2 have a working macOS baseline. M3 supports a dedicated SORA build with an engine-start event. M4 has tested local save recovery, two simulated devices and real iCloud Drive transport. An actual cloud-hosted game was not exercised. M5 includes local release builds, tests, snapshots and performance samples. Frame-rate, accessibility and full fault injection remain open. M6 recommends a gated Blood continuation.
+M0–M2 have a working macOS baseline. M3 supports a dedicated SORA build with an engine-start event. M4 has tested local save recovery, two simulated devices and real iCloud Drive transport. A real homebrew game was staged from iCloud. A combined cloud-to-emulator launch remains open. M5 includes local release builds, tests, snapshots and performance samples. Frame-rate, accessibility and full fault injection remain open. M6 recommends a gated Blood continuation.
 
 ## Phase 1 candidates
 

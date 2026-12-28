@@ -17,7 +17,7 @@ open build/Kairo.app
 
 The build pins Blood 0.0.25 and verifies the installer, compiler and locked packages.
 It does not change the global PATH. Signing is ad hoc. Do not distribute this bundle.
-Tests require Python 3 and run locally without cloud access. For live checks see
+Default tests require Python 3 and run locally without cloud access. For live checks see
 [Testing](docs/TESTING.md). Use a new directory when trying synchronization.
 
 ## Erste Schritte
