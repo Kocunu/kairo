@@ -18,6 +18,8 @@ pub struct Game {
  pub meta: Vec<str> = []
  pub stats: Vec<str> = []
  pub packs: Vec<str> = []
+ pub mode: str = ""
+ pub origin: Vec<str> = []
 }
 
 pub extern service Mac {
@@ -50,6 +52,7 @@ pub fn refresh(mut s: State) needs { Mac } {
  let update = host("poll")
  if update.is_empty() { return }
  s.revision += 1
+ let origin: Vec<str> = []
  let meta: Vec<str> = []
  let stats: Vec<str> = []
  let packs: Vec<str> = []
@@ -66,12 +69,14 @@ pub fn refresh(mut s: State) needs { Mac } {
       "version" => s.versions.push(f[1].clone()),
       "variant" => s.variants.push(f.clone()),
       "profile" => s.profiles.push(f.clone()),
+      "source" => s.source=f.clone(),
+      "origin" => origin=f.clone(),
       "totals" => s.totals=f.clone(),
       "meta" => meta=f.clone(),
       "stats" => stats=f.clone(),
       "packs" => packs=f.clone(),
       "game" => if f.len() >= 11 {
-        s.games.push(Game { id: f[1].clone(), title: f[2].clone(), platform: f[3].clone(), cover: f[4].clone(), path: f[5].clone(), last: f[6].clone(), time: f[7].clone(), sync: f[8].clone(), favorite: f[9]=="1", local: f[10]=="1",hero:field(f,11),logo:field(f,12),chosen:field(f,13),tid:field(f,14),meta:meta.clone(),stats:stats.clone(),packs:packs.clone() })
+        s.games.push(Game { id: f[1].clone(), title: f[2].clone(), platform: f[3].clone(), cover: f[4].clone(), path: f[5].clone(), last: f[6].clone(), time: f[7].clone(), sync: f[8].clone(), favorite: f[9]=="1", local: f[10]=="1",hero:field(f,11),logo:field(f,12),chosen:field(f,13),tid:field(f,14),meta:meta.clone(),stats:stats.clone(),packs:packs.clone(),mode:field(f,15),origin:origin.clone() })
       },
       _ => (),
     }
