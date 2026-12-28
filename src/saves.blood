@@ -1,0 +1,238 @@
+namespace kairo
+
+// Immutable archive names carry their ancestry. A restore creates a new child,
+// never reuses a version ID and never edits either parent.
+priv struct Version {
+ priv name: str
+ priv id: str
+ priv parent: str
+ priv other: str
+ priv digest: str
+ priv label: str
+}
+
+priv fn hex(s: str,n: u64) -> bool {
+ if s.len()!=n { return false }
+ for i in 0..n { if !std.text.is_ascii_hexdigit(s.byte(i)) { return false } }
+ true
+}
+priv fn identifier(s: str) -> bool { hex(s,24) || hex(s,32) }
+
+priv fn parse_version(name: str) -> Option<Version> {
+ let f = name.split("_")
+ if f.len()!=10 || !safe(name) || name.contains("/") || (f[9]!="SORA-arm64-macOS.sav" && f[9]!="SORA-MacARM64.sav") { return .None }
+ if !identifier(f[1]) || !hex(f[4],64) || !hex(f[5],32) { return .None }
+ if f[2]!="-" && !identifier(f[2]) { return .None }
+ if f[3]!="-" && !identifier(f[3]) { return .None }
+ if f[0].len()!=19 || (std.num.parse_i64(f[6]) ?? 0)<=0 || f[8]!="3DS" { return .None }
+ let date = f[0].replace(".",":")
+ .Some(Version { name: name.clone(), id:f[1].clone(), parent:f[2].clone(), other:f[3].clone(), digest:f[4].clone(), label:"$date UTC · ${f[6]} B · ${f[1][0..8]}" })
+}
+
+// Only admit graphs that can be topologically sorted. A partial download
+// cannot establish a trusted head.
+priv fn complete(all: Vec<Version>) -> bool {
+ let seen: Vec<str> = ["-"]
+ for round in 0..all.len() {
+   let before = seen.len()
+   for v in all {
+     let first = false
+     let second = false
+     let known = false
+     for id in seen {
+        if id==v.parent { first=true }
+        if id==v.other { second=true }
+        if id==v.id { known=true }
+     }
+     if first && second && !known { seen.push(v.id.clone()) }
+   }
+   if before==seen.len() { break }
+ }
+ seen.len()==all.len()+1
+}
+
+priv fn heads(all: Vec<Version>) -> Vec<str> {
+ let result: Vec<str> = []
+ for v in all {
+    let child = false
+    for w in all {
+        if w.parent==v.id || w.other==v.id { child=true; break }
+    }
+    if !child { result.push(v.id.clone()) }
+ }
+ result
+}
+
+priv fn token() -> str needs { Mac } { host("uuid").replace("-","") }
+
+priv fn snapshot(dir: str,data: str,game: str,exe: str,all: Vec<Version>,merge: bool) -> str needs { Mac,sql.Db } fails { sql.Error } {
+ let id = token()[0..24].clone()
+ let tmp = "$dir/../Pending/${token()}"
+ let err = host("pack\t$data\t$tmp")
+ if err=="Leer" { return "" }
+ if !err.is_empty() { return err }
+ let digest = host("hash\t$tmp")
+ if !hex(digest,64) { return "Sicherung nicht lesbar" }
+ let base = setting("head-$game")?
+ let parent = if base.is_empty() { "-" } else { base.clone() }
+ let other = "-"
+ if merge {
+   let tips = heads(all)
+   if tips.len()>0 { parent=tips[0].clone() }
+   if tips.len()>1 { other=tips[1].clone() }
+ } else {
+   for v in all {
+     if v.id==base && v.digest==digest && host("hash\t$dir/${v.name}")==digest {
+       let _ = host("discard\t$tmp")
+       return ""
+     }
+   }
+ }
+ let ts = host("date").replace(":",".")
+ let size = host("size\t$tmp")
+ let device = setting("device")?.replace("-","")
+ let version = host("check\t$exe")
+ let name = "${ts}_${id}_${parent}_${other}_${digest}_${device}_${size}_${version}_3DS_SORA-MacARM64.sav"
+ if name.len()>255 || parse_version(name) is .None { return "Ungültige Versionsdaten" }
+ let problem = host("publish\t$tmp\t$dir/$name")
+ if !problem.is_empty() { return problem }
+ store("head-$game",id)?
+ let _ = host("discard\t$tmp")
+ ""
+}
+
+priv fn read_versions(dir: str,mut all: Vec<Version>) -> str needs { Mac } {
+ let list = host("list\t$dir")
+ if list=="!" { return "Verzeichnis nicht lesbar" }
+ for file in list.lines() {
+    if !file.ends_with(".sav") { continue }
+    let .Some(v) = parse_version(file) else { return "Beschädigte Versionsdaten" }
+    for previous in all { if previous.id==v.id || previous.label==v.label { return "Doppelte Versions-ID" } }
+    all.push(move v)
+ }
+ ""
+}
+
+priv fn sync_files(dir: str,remote: str,mut all: Vec<Version>) -> str needs { Mac } {
+ if remote.is_empty() { return "Lokal gespeichert" }
+ let incoming: Vec<Version> = []
+ let err = read_versions(remote,mut incoming)
+ if err=="Verzeichnis nicht lesbar" { return "Zur Synchronisation vorgemerkt" }
+ if !err.is_empty() { return "Fehler · $err" }
+ for v in incoming {
+   let error = host("stage\t$remote/${v.name}\t$dir/${v.name}\t${v.digest}")
+   if !error.is_empty() { return "Fehler · $error" }
+ }
+ all = []
+ let issue = read_versions(dir,mut all)
+ if !issue.is_empty() { return "Fehler · $issue" }
+ if !complete(all) { return "Fehler · Unvollständige Versionshistorie" }
+ let state = "Upload bestätigt"
+ for v in all {
+    if host("hash\t$dir/${v.name}")!=v.digest { return "Fehler · Prüfsumme" }
+    let problem = host("publish\t$dir/${v.name}\t$remote/${v.name}")
+    if !problem.is_empty() { return "Zur Synchronisation vorgemerkt" }
+    let status = host("status\t$remote/${v.name}")
+    if status.contains("Fehler") || status.contains("konflikt") { return "Fehler · $status" }
+    if status!="Upload bestätigt" { state=status.clone() }
+ }
+ state
+}
+
+priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
+ let game = g.id.clone()
+ let dir = "$root/Versions/$game"
+ let data = save_path("$root/Sessions/$game",g.tid)
+ let _ = host("mkdir\t$dir")
+ let remote = if cloud.is_empty() { "" } else { "$cloud/Games/$game/Saves" }
+ let all: Vec<Version> = []
+ let error = read_versions(dir,mut all)
+ if !error.is_empty() { return error }
+ if kind!="history" && !(kind=="restore" && setting("review-$game")?=="1") {
+   let err = snapshot(dir,data,game,exe,all,false)?
+   if !err.is_empty() { return err }
+   all = []
+   let bad = read_versions(dir,mut all)
+   if !bad.is_empty() { return bad }
+ }
+ let state = sync_files(dir,remote,mut all)
+ let tips = heads(all)
+ if !complete(all) { state="Fehler · Unvollständige Versionshistorie" }
+ if tips.len()>1 && !state.starts_with("Fehler") { state="Synchronisationskonflikt" }
+ if all.len()==0 && !state.starts_with("Fehler") { state="Keine Sicherung" }
+ store("sync-$game",state)?
+ if kind!="play" {
+   for i in 0..all.len() {
+     let v = all[all.len()-1-i]
+     std.sys.Stdio.write_out("version\t${v.label}\n")?
+   }
+ }
+ if state.starts_with("Fehler") { return state }
+ if tips.len()>2 { return "Mehr als zwei Zweige · manuelle Prüfung erforderlich" }
+ if tips.len()>1 && kind!="restore" { return state }
+ if kind=="restore" || (kind=="play" && tips.len()==1) {
+   for v in all {
+     if (kind=="restore" && v.label==value) || (kind=="play" && v.id==tips[0]) {
+       let file = "$dir/${v.name}"
+       if host("hash\t$file")!=v.digest { return "Fehler · Prüfsumme" }
+       if kind=="play" && setting("head-$game")?==v.id && host("exists\t$data")=="1" { return "" }
+       let issue = host("unpack\t$file\t$data")
+       if !issue.is_empty() { return issue }
+       store("head-$game",v.id)?
+       if kind=="restore" {
+         let err = snapshot(dir,data,game,exe,all,true)?
+         if !err.is_empty() { return err }
+         all = []
+         let bad = read_versions(dir,mut all)
+         if !bad.is_empty() { return bad }
+         let after = sync_files(dir,remote,mut all)
+         if heads(all).len()>1 { after="Synchronisationskonflikt" }
+         store("sync-$game",after)?
+         return "Wiederhergestellt · $after"
+       }
+       return ""
+     }
+   }
+   return "Version nicht gefunden"
+ }
+ if kind=="play" { "" } else { state }
+}
+
+pub fn session(root: str,kind: str,g: Record,value: str,exe: str,cloud: str) -> str needs { Mac,sql.Db,std.sys.Stdio } fails { sql.Error,std.sys.IoError } {
+ if !hex(g.id,64) || !hex(g.tid,16) { return "Ungültige Spiel-ID" }
+ if kind!="play" && kind!="restore" && kind!="history" && kind!="backup" { return "Unbekannte Aktion" }
+ let review = "review-${g.id}"
+ if setting(review)?=="1" && kind=="play" { return "Sitzung unterbrochen · Sicherung auswählen oder bewusst neu sichern" }
+ let base = "$root/Sessions/${g.id}"
+ let rom = cache_path(g)
+ if kind=="play" {
+    if !validate(exe) { return "SORA-Startadapter fehlt" }
+    let fail_reason = host("stage\t${g.path}\t$rom\t${g.id}")
+    if !fail_reason.is_empty() { return fail_reason }
+ }
+ if host("lock\t$base")!="1" { return "Sitzung läuft oder Verzeichnis gesperrt" }
+ let result = reconcile(root,g,exe,cloud,kind,value)?
+ if (kind=="restore" && result.starts_with("Wiederhergestellt")) || (kind=="backup" && (result=="Lokal gespeichert" || result=="Upload bestätigt" || result=="Keine Sicherung" || result=="In iCloud-Ordner geschrieben")) { store(review,"")? }
+ let _ = host("unlock")
+ if kind!="play" || !result.is_empty() { return result }
+ store(review,"1")?
+ let elapsed = launch(exe,rom,base).split("\t")
+ if elapsed.len()!=2 { return "Spielstart fehlgeschlagen" }
+ let seconds = std.num.parse_i64(elapsed[0]) ?? 0
+ let now = host("date")
+ let _ = sql.exec("UPDATE games SET seconds=seconds+?,last=? WHERE id=?",[sql.int(seconds),sql.text(now),sql.text(g.id)])?
+ if host("lock\t$base")!="1" { return "Spielstand noch gesperrt" }
+ if elapsed[1]!="0" {
+    let save = save_path(base,g.tid)
+    let _ = host("pack\t$save\t$root/Quarantine/${g.id}/${token()}")
+    store("sync-${g.id}","Prüfung erforderlich")?
+    return "SORA unerwartet beendet · Keine Synchronisation"
+ }
+ store(review,"")?
+ reconcile(root,g,exe,cloud,"backup","")?
+}
+
+test "reject forged version paths" {
+ assert parse_version("../test.sav") is .None
+ assert !hex("../../../",9)
+}

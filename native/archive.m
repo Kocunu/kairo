@@ -4,6 +4,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+BOOL KSafePath(NSString *path) {
+    if (!path.isAbsolutePath) return NO;
+    for (NSString *p=path; p.length>1; p=p.stringByDeletingLastPathComponent) {
+        if ([p isEqual:@"/var"] || [p isEqual:@"/tmp"]) break;
+        struct stat st;
+        if (!lstat(p.fileSystemRepresentation,&st)) {
+            if (S_ISLNK(st.st_mode)) return NO;
+        } else if (errno!=ENOENT) return NO;
+    }
+    return YES;
+}
+
 // KSA1: magic, BE32 entry count, sorted entries (BE32 UTF8 path length,
 // path bytes, BE64 payload length or UINT64_MAX for directories, payload),
 // SHA-256 over all preceding bytes. No timestamps, paths outside the root or xattrs.
@@ -26,7 +38,7 @@ static NSArray *namesAt(NSString *directory) {
 
 NSString *KList(NSString *directory) {
     struct stat s;
-    if (!directory.isAbsolutePath) return nil;
+    if (!KSafePath(directory)) return nil;
     if (lstat(directory.fileSystemRepresentation,&s)) return errno == ENOENT ? @"" : nil;
     if (!S_ISDIR(s.st_mode)) return nil;
     NSArray *names = namesAt(directory);
@@ -147,6 +159,7 @@ static NSString *sibling(NSString *path) {
 }
 
 NSString *KPack(NSString *directory, NSString *file) {
+    if (!KSafePath(directory) || !KSafePath(file)) return @"Unsicherer Sicherungspfad";
     if (!directory.isAbsolutePath || !file.isAbsolutePath) return @"Ungültiger Pfad";
     struct stat s;
     if (lstat(directory.fileSystemRepresentation,&s))
@@ -173,6 +186,7 @@ NSString *KPack(NSString *directory, NSString *file) {
 }
 
 NSString *KUnpack(NSString *file, NSString *directory) {
+    if (!KSafePath(directory) || !KSafePath(file)) return @"Unsicherer Sicherungspfad";
     if (!directory.isAbsolutePath || !file.isAbsolutePath || !component(directory.lastPathComponent))
         return @"Ungültiger Pfad";
     NSFileManager *fm = NSFileManager.defaultManager;
