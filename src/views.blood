@@ -67,7 +67,7 @@ priv fn hero(s: State,mut v: ui.View<Event>,g: Game,width: f32) {
             let genre=field(g.meta,5)
             let year=field(g.meta,2)
             let extra=if genre.is_empty() { "" } else { "   ·   $genre" }
-            let row=if s.selected.is_empty() { "${g.platform}   ·   ${g.time}$extra" } else { "$year$extra" }
+            let row=if g.mode=="nxnative" { "Nintendo Switch   ·   ${g.time}" } else if s.selected.is_empty() { "${g.platform}   ·   ${g.time}$extra" } else { "$year$extra" }
             v.text_box("meta",row,.Fixed(text_w),.Fixed(20.0),font(mut v,14.0,white,true))
             v.row("save",ui.Box { align:.Center,gap:6.0 }) { mut v =>
                 symbol(mut v,if g.sync.contains("konflikt") { "exclamationmark.triangle" } else { "externaldrive" },13.0,dim)
@@ -83,7 +83,7 @@ priv fn hero(s: State,mut v: ui.View<Event>,g: Game,width: f32) {
 
 priv fn card(s: State,mut v: ui.View<Event>,p: Palette,g: Game,side: f32,banner: bool) {
     let key=if banner { wide(landscape(g)) } else { poster(s,g) }
-    let height=if banner { side/2.0 } else if s.square { side*0.887 } else { side*1.5 }
+    let height=if banner { side/2.0 } else if s.layout==2 { side*0.5625 } else if s.layout>=2 { side*0.5 } else if s.square { side*0.887 } else { side*1.5 }
     let id=v.scope_id().child(g.id)
     let over=v.hover_within(id)
     let marked=s.marked.contains(g.id)
@@ -164,7 +164,7 @@ priv fn library(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
             }
         } else {
             button(mut v,p,if s.alphabetic { "Titel A–Z" } else if s.route==2 { "Zuletzt gespielt" } else { "Neueste zuerst" },.Sort,false)
-            button(mut v,p,if s.square { "Original" } else { "2 : 3" },.Ratio,false)
+            button(mut v,p,layout_name(s.layout),.Ratio,false)
             icon_button(mut v,p,"square.grid.3x3","Covergröße",.Zoom)
         }
         button(mut v,p,if s.multi { "Fertig" } else { "Auswählen" },.Multi,false)
@@ -179,7 +179,8 @@ priv fn library(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
         for r in start..end {
             v.row_ix(r,ui.Box { h:.Fixed(h),gap:18.0 }) { mut v =>
                 for j in r*cols..limited((r+1)*cols,s.rows.len()) {
-                    card(s,mut v,p,s.games[s.rows[j]],cell_width(s,width),false)
+                    if s.layout==3 { list_item(s,mut v,p,s.games[s.rows[j]]) }
+                    else { card(s,mut v,p,s.games[s.rows[j]],cell_width(s,width),false) }
                 }
             }
         }
@@ -197,12 +198,18 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
             if g.mode=="isolated" { button(mut v,p,"Pakete",.Panel("packs"),false) }
             button(mut v,p,"Speicher",.Panel("storage"),false)
         }
-        if g.tid!="app" { button(mut v,p,if g.mode=="native" { "Profil · Original" } else if g.mode=="isolated" { "Profil · Isoliert" } else { "Profil" },.Panel("profile"),false) }
+        if g.mode!="isolated" { button(mut v,p,"Sicherungen",.Panel("vault"),false) }
+        if g.mode=="nxnative" {
+            button(mut v,p,"Cover …",.Job("cover"),false)
+            button(mut v,p,"Hintergrund …",.Job("manualHero"),false)
+            button(mut v,p,"Logo …",.Job("manualLogo"),false)
+        }
+        if g.tid!="app" && g.mode!="nxnative" { button(mut v,p,if g.mode=="native" { "Profil · Original" } else if g.mode=="isolated" { "Profil · Isoliert" } else { "Profil" },.Panel("profile"),false) }
     }
     let side=(width*0.215).min(248.0)
     v.row("description",ui.Box { gap:26.0 }) { mut v =>
         v.col("art",ui.Box { w:.Fixed(side),gap:14.0 }) { mut v =>
-            picture(s,mut v,p,poster(s,g),side,if s.square { side*0.887 } else { side*1.5 },g.title)
+            picture(s,mut v,p,poster(s,g),side,if s.layout>=2 { side*0.5 } else if s.square { side*0.887 } else { side*1.5 },g.title)
             if !g.logo.is_empty() { picture(s,mut v,p,wide(g.logo),side,side/2.0,g.title) }
         }
         v.col("facts",ui.Box { gap:10.0 }) { mut v =>
@@ -212,16 +219,24 @@ priv fn game_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game,width: f32) 
             if !summary.is_empty() { v.text_box("summary",summary,.Fill,.Fixed(63.0),font(mut v,15.0,p.ink,false)) }
             for i in [3u64,4,7,13] {
                 let text=field(g.meta,i)
-                let label=if i==3 { "Entwicklung" } else if i==4 { "Vertrieb" } else if i==7 { "Region" } else { "Spielmodus" }
+                let label=if i==3 { "Entwicklung" } else if i==4 { "Vertrieb" } else if i==7 && g.mode=="nxnative" { "Ausgabe" } else if i==7 { "Region" } else { "Spielmodus" }
                 if !text.is_empty() { info(mut v,p,label,text) }
             }
             info(mut v,p,"Spielzeit",g.time)
             info(mut v,p,"Zuletzt · UTC",if g.last.is_empty() { "Noch nie" } else { local_date(g.last) })
-            info(mut v,p,"Emulator",profile_name(s,g))
+            info(mut v,p,"Laufzeit",profile_name(s,g))
+            if g.mode=="nxnative" {
+                info(mut v,p,"Title ID",g.tid[2..])
+                if !field(g.origin,4).is_empty() {
+                    info(mut v,p,"Version",field(g.origin,4))
+                    info(mut v,p,"Installation",field(g.origin,10))
+                    info(mut v,p,"Spielstände",field(g.origin,11))
+                }
+            }
             if !field(g.stats,2).is_empty() { info(mut v,p,"Spieldatei",field(g.stats,2)) }
             if !field(g.stats,1).is_empty() { info(mut v,p,"Verfügbarkeit",field(g.stats,1)) }
             if !field(g.meta,11).is_empty() { info(mut v,p,"Quelle",field(g.meta,11)) }
-            v.text_box("path",g.path,.Fill,.Fixed(44.0),font(mut v,12.0,p.dim,false))
+            button(mut v,p,"Im Finder zeigen",.Job("reveal"),false)
         }
     }
     if !field(g.meta,12).is_empty() {
@@ -303,6 +318,7 @@ priv fn packages(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
 }
 
 priv fn profile_name(s: State,g: Game) -> str {
+    if g.mode=="nxnative" { return "NXNative · REN" }
     if g.mode=="native" { return "SORA ${field(s.source,4)} · Original" }
     if g.mode=="isolated" { return "SORA · Isoliertes Kairo-Profil" }
     if !g.chosen.is_empty() {
@@ -357,13 +373,10 @@ priv fn storage(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
 }
 priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
     if s.route==5 {
-        v.text("title","Emulatorprofile",font(mut v,24.0,p.ink,true))
-        source_settings(s,mut v,p)
-        if !field(s.totals,4).is_empty() { info(mut v,p,"Game Boy Advance","mGBA · GBA") }
-        v.text_box("info","Öffne ein Spiel und wähle Profil, um weitere Emulatoren und eigene Startargumente zu hinterlegen.",.Fill,.Fixed(48.0),font(mut v,15.0,p.dim,false))
-        for profile in s.profiles { info(mut v,p,profile[3],profile[2]) }
-        button(mut v,p,"Mac-App hinzufügen …",.Job("standalone"),false)
+        runtimes(s,mut v,p)
     } else if s.route==8 {
+        storage_chart(s,mut v,p,width)
+        if s.extra {
         v.col("cloud",ui.Box { gap:14.0,pad:ui.Insets.all(22.0),style:fill(mut v,p.rail,17.0) }) { mut v =>
             symbol(mut v,"icloud",29.0,p.accent)
             v.text("title","iCloud Drive",font(mut v,22.0,p.ink,true))
@@ -377,9 +390,9 @@ priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
                 }
             }
         }
+        }
         let cap=field(s.totals,3)
-        info(mut v,p,"Cache & Offline",field(s.totals,1))
-        info(mut v,p,"Sicherungen",field(s.totals,2))
+        v.text("local","Lokaler Speicher",font(mut v,19.0,p.ink,true))
         button(mut v,p,if cap=="0" { "Cache-Limit festlegen …" } else { "Cache-Limit · $cap MiB" },.Job("limit"),false)
         let start=limited(s.page*PAGE,s.games.len())
         if s.games.len()>PAGE {
@@ -398,13 +411,7 @@ priv fn settings(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
             }
         }
     } else {
-        v.text("meta","Metadaten & Artwork",font(mut v,22.0,p.ink,true))
-        v.text_box("about","Nintendo und GameTDB liefern Titelinformationen und Bilder bei erkanntem Produktcode. Für zusätzliche Bildvarianten kannst du SteamGridDB im Schlüsselbund konfigurieren.",.Fill,.Fixed(66.0),font(mut v,15.0,p.dim,false))
-        button(mut v,p,"SteamGridDB konfigurieren …",.Job("credentials"),true)
-        button(mut v,p,"Fehlende Metadaten laden",.Job("enrich"),false)
-        info(mut v,p,"Darstellung",if s.night { "System · Dunkel" } else { "System · Hell" })
-        info(mut v,p,"Bibliothek","${s.games.len()} Spiele")
-        info(mut v,p,"Version","Kairo 0.2.1 · Build 3")
+        preferences(s,mut v,p)
     }
 }
 
@@ -431,6 +438,7 @@ priv fn source_settings(s: State,mut v: ui.View<Event>,p: Palette) {
         v.text_box("hint",hint,.Fill,.Fixed(42.0),font(mut v,14.0,p.dim,false))
     }
     v.col("paths",ui.Box { gap:8.0 }) { mut v =>
+        if s.extra {
         if original {
             let version=field(source,4)
             let label=if version.is_empty() { "SORA" } else { "SORA $version" }
@@ -446,6 +454,7 @@ priv fn source_settings(s: State,mut v: ui.View<Event>,p: Palette) {
             origin_path(mut v,p,"Startadapter",field(source,11))
             origin_path(mut v,p,"Datenordner","${field(source,12)}/Sessions")
             info(mut v,p,"Konfiguration","com.kocunu.sora.kairo · Eigene Einstellungen")
+        }
         }
     }
     v.row("tools",ui.Box { gap:10.0 }) { mut v =>

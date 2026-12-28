@@ -8,6 +8,14 @@ priv const ICONS: [str; 7] = ["house", "square.grid.2x2", "clock", "heart", "arr
 priv struct Cover { key: str, image: ui.ImageId }
 
 pub struct State {
+    pub detected: Vec<Vec<str>> = []
+    pub snapshots: Vec<Vec<str>> = []
+    pub save: Vec<str> = []
+    pub options: Vec<str> = []
+    pub usage: Vec<str> = []
+    pub scanned: bool = false
+    pub layout: u64 = 0
+    pub extra: bool = false
     pub source: Vec<str> = []
     pub profiles: Vec<Vec<str>> = []
     pub variants: Vec<Vec<str>> = []
@@ -50,7 +58,7 @@ pub struct State {
 }
 
 priv enum Event {
-    Task(str,str,str), Panel(str), Manage(str), Mark(str), Multi, Zoom, Ratio, Menu(str), Add
+    Expand, Task(str,str,str), Panel(str), Manage(str), Mark(str), Multi, Zoom, Ratio, Menu(str), Add
     Nav(u64), System(str), Open(str), Back, Search(str), Sort, Page(u64)
     Job(str), Versions, Restore(str), Confirm(str), Find(ui.Id)
 }
@@ -96,6 +104,7 @@ priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.
     if !s.job.is_empty() { return move cmds }
     s.confirm = ""
     match move ev {
+        .Expand => s.extra=!s.extra
         .Find(id) => cmds.focus(id)
         .Confirm(label) => s.confirm = move label
         .Task(kind,id,value) => {
@@ -106,21 +115,23 @@ priv fn on_event(mut s: State, move ev: Event, move cmds: ui.Cmds<Event>) -> ui.
         .Panel(name) => {
             if !s.busy {
                 s.panel=move name
+                if s.panel=="nx" { s.job="nxScan" }
+                if s.panel=="vault" { s.job="vaultView" }
                 if s.panel=="profile" || s.panel=="original" || s.panel=="packs" { s.job="probe" }
                 if s.panel=="artwork" { s.variants=[]; s.job="artwork" }
             }
         }
-        .Manage(id) => { s.selected=move id; s.panel="storage"; s.history=false }
+        .Manage(id) => { s.selected=move id; s.panel="storage"; s.history=false; if !s.busy { s.job="probe" } }
         .Multi => { s.multi=!s.multi; s.marked=[] }
         .Mark(id) => {
             if s.marked.contains(id) { s.marked=s.marked.filter { x => x!=id } }
             else { s.marked.push(move id) }
         }
-        .Zoom => { s.scale=(s.scale+1)%3 }
-        .Ratio => { s.square=!s.square }
-        .Nav(n) => { s.panel=""; s.history=false; s.multi=false; s.marked=[]; s.route = n; s.page = 0; s.selected = ""; s.query = ""; s.alphabetic = false }
+        .Zoom => { s.job="option"; s.target="scale"; s.value="${(s.scale+1)%3}" }
+        .Ratio => { s.job="option"; s.target="view"; s.value="${(s.layout+1)%4}" }
+        .Nav(n) => { if n==8 { s.job="inspectStorage" }; s.extra=false; s.panel=""; s.history=false; s.multi=false; s.marked=[]; s.route = n; s.page = 0; s.selected = ""; s.query = ""; s.alphabetic = field(s.options,5)=="1" }
         .System(p) => { s.panel=""; s.history=false; s.multi=false; s.marked=[]; s.route = 7; s.platform = move p; s.selected = ""; s.query = ""; s.page = 0 }
-        .Open(id) => { s.panel=""; s.selected = move id; s.history = false }
+        .Open(id) => { for g in s.games { if g.id==id && (g.mode=="nxnative" || s.games.len()>80) && !s.busy { s.job="probe"; break } }; s.panel=""; s.selected = move id; s.history = false }
         .Back => { if s.history { s.history = false } else if s.route==8 && s.panel=="storage" { s.panel=""; s.selected="" } else if !s.panel.is_empty() { s.panel="" } else { s.selected = "" } }
         .Search(q) => { s.query = move q; s.selected = ""; s.page = 0 }
         .Sort => s.alphabetic = !s.alphabetic
@@ -220,9 +231,9 @@ priv fn sidebar(s: State, mut v: ui.View<Event>, p: Palette) {
 
 priv fn toolbar(s: State, mut v: ui.View<Event>, p: Palette) {
     v.row("top", ui.Box { align: .Center, gap: 12.0, pad: ui.Insets.xy(28.0, 15.0) }) { mut v =>
-        if !s.selected.is_empty() { button(mut v, p, "Zurück", .Back, false) }
-        if s.selected.is_empty() {
-            let name = if s.route==7 { s.platform.clone() } else if s.route==8 { "iCloud & Speicher" } else if s.route==9 { "In iCloud" } else { NAV[s.route].clone() }
+        if !s.selected.is_empty() || s.panel=="nx" { button(mut v, p, "Zurück", .Back, false) }
+        if s.selected.is_empty() && s.panel!="nx" {
+            let name = if s.route==7 { s.platform.clone() } else if s.route==8 { "iCloud & Speicher" } else if s.route==9 { "In iCloud" } else if s.route==5 { "Emulatoren & Laufzeiten" } else { NAV[s.route].clone() }
             v.text_box("heading",name,.Fill,.Fixed(34.0),font(mut v,23.0,p.ink,true))
         } else { v.space() }
         if s.route != 8 && s.route != 5 && s.route != 6 && s.selected.is_empty() {
@@ -250,6 +261,7 @@ priv fn info(mut v: ui.View<Event>, p: Palette, label: str, value: str) {
 }
 
 priv fn details(s: State, mut v: ui.View<Event>, p: Palette, g: Game, width: f32) {
+    if s.panel=="vault" { vault_page(s,mut v,p,g); return }
     if s.panel=="original" || (g.mode=="native" && (s.history || s.panel=="packs")) {
         original_page(s,mut v,p,g)
         return
@@ -314,7 +326,7 @@ priv fn draw(s: State, mut v: ui.View<Event>) {
                         for g in s.games {
                             if g.id == s.selected { details(s, mut v, p, g, width); break }
                         }
-                    } else if s.route == 5 || s.route == 6 || s.route==8 { settings(s, mut v, p, width) }
+                    } else if s.panel=="nx" { nx_page(s,mut v,p) } else if s.route == 5 || s.route == 6 || s.route==8 { settings(s, mut v, p, width) }
                     else { library(s, mut v, p, width) }
                 }
             }
@@ -339,6 +351,7 @@ priv fn landscape(g: Game) -> str {
 }
 priv fn poster(s: State,g: Game) -> str {
     if g.cover.is_empty() { return "" }
+    if s.layout==2 || s.layout==3 { return "wide|${g.cover}" }
     if s.square { "square|${g.cover}" } else { "poster|${g.cover}" }
 }
 priv fn wide(path: str) -> str { if path.is_empty() { "" } else { "wide|$path" } }
@@ -349,12 +362,13 @@ priv fn hero_key(g: Game,width: f32) -> str {
     if width<840.0 { "heroSmall|$path" } else if width>2200.0 { "heroLarge|$path" } else { "hero|$path" }
 }
 priv fn columns(s: State,width: f32) -> u64 {
+    if s.layout==3 { return 1 }
     if s.rows.len()==3 && s.scale==1 && width>=630.0 { return 3 }
     let cell=if s.scale==0 { 155.0 } else if s.scale==1 { 212.0 } else { 340.0 }
     ((width+18.0)/cell).max(1.0).to_u64()
 }
 priv fn cell_width(s: State,width: f32) -> f32 { ((width+18.0)/columns(s,width).to_f32()-18.0).min(510.0) }
-priv fn row_height(s: State,width: f32) -> f32 { cell_width(s,width)*(if s.square { 0.887 } else { 1.5 }) + 92.0 }
+priv fn row_height(s: State,width: f32) -> f32 { if s.layout==3 { 86.0 } else { cell_width(s,width)*(if s.layout==2 { 0.5625 } else if s.square { 0.887 } else { 1.5 }) + 92.0 } }
 priv fn first_row(s: State,width: f32) -> u64 {
     ((s.offset-120.0).max(0.0)/row_height(s,width)).to_u64()
 }
@@ -380,6 +394,8 @@ priv fn update_images(mut s: State, mut sh: ui.Window, mut buf8: Vec<u8>) -> boo
         if s.panel=="artwork" {
             for item in s.variants { include(mut wanted,variant_key(item[1],item[2])) }
         }
+    } else if s.panel=="nx" {
+        for entry in s.detected { if !field(entry,6).is_empty() { include(mut wanted,"square|${field(entry,6)}") } }
     } else if s.route==0 && s.query.is_empty() && !s.rows.is_empty() {
         include(mut wanted,hero_key(s.games[featured(s)],width))
         for i in 0..limited(10,s.rows.len()) { include(mut wanted,wide(landscape(s.games[s.rows[i]]))) }
@@ -464,7 +480,7 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                     s.job=host("menu\timport=Spiel hinzufügen …|folder=Ordner scannen …|standalone=Mac-App hinzufügen …")
                 }
                 prepare_dispatch(mut s)
-                if s.job=="open" { s.selected=id.clone(); s.panel=""; s.history=false }
+                if s.job=="open" { s.selected=id.clone(); s.panel=""; s.history=false; action("probe",id,"") }
                 else if !s.job.is_empty() { action(s.job,id,s.value) }
                 s.target=""
                 s.job = ""
@@ -485,7 +501,10 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
             if !route.is_empty() && s.games.len() > 0 {
                 if route == "library" { s.route = 1 }
                 if route=="settings" { s.route=6 }
-                if route=="cloud" { s.route=8 }
+                if route=="cloud" { s.route=8; action("inspectStorage","","") }
+                if route=="nx" { s.route=5; s.panel="nx"; action("nxScan","","") }
+                if route=="switch" { s.route=7; s.platform="Nintendo Switch" }
+                if route=="vault" { s.selected=s.games[0].id.clone(); s.panel="vault"; action("vaultView",s.selected,"") }
                 if route=="emulator" { s.route=5 }
                 if route=="artwork" || route=="packs" || route=="profile" || route=="storage" {
                     s.selected=s.games[0].id.clone()
@@ -495,6 +514,7 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                 }
                 if route == "detail" || route == "history" {
                     s.selected = s.games[0].id.clone()
+                    if route=="detail" && s.games[0].mode=="nxnative" { action("probe",s.selected,"") }
                     if route == "history" {
                         s.history = true
                         action(if s.games[0].mode=="native" { "probe" } else { "history" }, s.selected, "")
@@ -503,7 +523,8 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                 s.dirty = true
                 route = ""
             }
-            let night = dark()
+            let appearance=field(s.options,1)
+            let night=if appearance=="dark" { true } else if appearance=="light" { false } else { dark() }
             if night != s.night {
                 s.night = night
                 let _ = sh.set_theme(if night { .Dark } else { .Light })
@@ -533,7 +554,7 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
             if !snapshot.is_empty() { let _ = sh.screenshot(snapshot) }
         }
         let into = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
-        if !sh.poll_inputs_with(if test_scroll { 1u64 } else if w.wants_frame() { 8u64 } else if s.busy { 90u64 } else { 250u64 }, mut into, mut w, mut s, text, draw, on_event) { break }
+        if !sh.poll_inputs_with(if test_scroll { 1u64 } else if w.wants_frame() { 8u64 } else if s.busy { 220u64 } else { 250u64 }, mut into, mut w, mut s, text, draw, on_event) { break }
     }
     0u8
 }

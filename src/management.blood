@@ -1,0 +1,234 @@
+namespace kairo
+
+priv fn layout_name(i: u64) -> str {
+ if i==3 { return "Liste" }
+ if i==2 { return "16 : 9" }
+ if i==1 { return "2 : 3" }
+ "Original"
+}
+
+priv fn list_item(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+ v.row(g.id,ui.Box { align:.Center,h:.Fixed(78.0),gap:15.0,pad:ui.Insets.xy(12.0,6.0),style:v.style(ui.Style { hover_bg:.Some(p.surface),radius:12.0 }) }) { mut v =>
+    picture(s,mut v,p,poster(s,g),120.0,60.0,g.title)
+    v.col("facts",ui.Box { w:.Fill,gap:4.0 }) { mut v =>
+       v.text_box("name",g.title,.Fill,.Fixed(23.0),font(mut v,16.0,p.ink,true))
+       v.text_box("platform","${g.platform}   ·   ${profile_name(s,g)}",.Fill,.Fixed(18.0),font(mut v,13.0,p.dim,false))
+    }
+    if g.favorite { symbol(mut v,"heart.fill",14.0,p.accent) }
+    v.text("time",g.time,font(mut v,13.0,p.dim,false))
+    symbol(mut v,"chevron.right",12.0,p.dim)
+ }
+ if s.multi { v.on_click(.Mark(g.id.clone())) } else { v.on_click(.Open(g.id.clone())) }
+}
+
+priv fn runtime_line(s: State,mut v: ui.View<Event>,p: Palette,title: str,icon: str,platform: str,desc: str) {
+ let n=0u64
+ for g in s.games { if g.platform==platform { n+=1 } }
+ v.row(title,ui.Box { align:.Center,pad:ui.Insets.all(16.0),gap:16.0,style:fill(mut v,p.rail,16.0) }) { mut v =>
+    v.row("badge",ui.Box { w:.Fixed(46.0),h:.Fixed(46.0),align:.Center,justify:.Center,style:fill(mut v,p.accent.with_alpha(0.13),13.0) }) { mut v =>
+       symbol(mut v,icon,24.0,p.accent)
+    }
+    v.col("body",ui.Box { gap:3.0,w:.Fill }) { mut v =>
+        v.text_box("name",title,.Fill,.Fixed(24.0),font(mut v,18.0,p.ink,true))
+        v.text_box("profile","$platform    ·    $desc",.Fill,.Fixed(23.0),font(mut v,13.0,p.dim,false))
+    }
+    if n>0 { button(mut v,p,if n==1 { "1 Spiel" } else { "$n Spiele" },.System(platform.clone()),false) }
+    if platform=="Nintendo Switch" { button(mut v,p,"Spiele suchen",.Panel("nx"),true) }
+    if platform=="Nintendo 3DS" { button(mut v,p,if s.extra { "Weniger" } else { "Konfigurieren" },.Expand,false) }
+    if platform=="macOS" { button(mut v,p,"App hinzufügen …",.Job("standalone"),false) }
+    if platform=="Game Boy Advance" { button(mut v,p,"Spiel hinzufügen …",.Job("import"),false) }
+ }
+}
+
+priv fn runtimes(s: State,mut v: ui.View<Event>,p: Palette) {
+ let version=field(s.source,4)
+ let original=field(s.source,1)=="native"
+ let state=if original && field(s.source,10)=="1" { "Originalprofil" } else if original { "Startadapter prüfen" } else { "Isoliertes Profil" }
+ let title=if version.is_empty() { "SORA" } else { "SORA  $version" }
+ runtime_line(s,mut v,p,title,"gamecontroller","Nintendo 3DS",state)
+ if s.extra { source_settings(s,mut v,p) }
+ let engine=if s.detected.is_empty() { "Lokale Anwendungen" } else { field(s.detected[0],9) }
+ runtime_line(s,mut v,p,"NXNative","switch.2","Nintendo Switch",engine)
+ if !field(s.totals,4).is_empty() { runtime_line(s,mut v,p,"mGBA","gamecontroller","Game Boy Advance","Installiert") }
+ runtime_line(s,mut v,p,"Native Apps","macwindow","macOS","Direktstart")
+ if !s.profiles.is_empty() {
+    v.text("profiles","Eigene Profile",font(mut v,18.0,p.ink,true))
+    for profile in s.profiles { info(mut v,p,profile[3],profile[2]) }
+ }
+ v.text_box("hint","Eigene Emulatoren und Startargumente legst du direkt beim jeweiligen Spiel unter Profil fest.",.Fill,.Fixed(42.0),font(mut v,14.0,p.dim,false))
+}
+
+priv fn nx_page(s: State,mut v: ui.View<Event>,p: Palette) {
+ v.row("heading",ui.Box { align:.Center }) { mut v =>
+    v.text("title","Nintendo Switch",font(mut v,26.0,p.ink,true))
+    v.space()
+    if !s.busy { button(mut v,p,"Erneut suchen",.Job("nxScan"),false) }
+ }
+ v.text_box("intro","Kairo verknüpft lokale Apps. Beim Hinzufügen fragt Kairo Titel und Artwork bei Nintendo anhand der Title ID ab.",.Fill,.Fixed(40.0),font(mut v,15.0,p.dim,false))
+ if s.scanned && s.detected.is_empty() { v.text("empty","Keine Installation gefunden",font(mut v,17.0,p.ink,true)) }
+ for row in s.detected {
+    let found=for g in s.games { if g.id==row[1] { break true } } else { false }
+    let ready=row[8]=="1" && !row[7].is_empty()
+    v.row(row[1],ui.Box { align:.Center,gap:16.0,pad:ui.Insets.all(14.0),style:fill(mut v,p.rail,15.0) }) { mut v =>
+        picture(s,mut v,p,"square|${row[6]}",82.0,73.0,row[2])
+        v.col("description",ui.Box { gap:4.0,w:.Fill }) { mut v =>
+            v.text_box("title",row[2],.Fill,.Fixed(23.0),font(mut v,17.0,p.ink,true))
+            v.text_box("release","Version ${row[4]}    ·    ${row[9]}    ·    ${row[10]}",.Fill,.Fixed(18.0),font(mut v,13.0,p.dim,false))
+            v.text_box("save",row[11],.Fill,.Fixed(18.0),font(mut v,13.0,p.dim,false))
+        }
+        if found { v.text("imported","In Bibliothek",font(mut v,13.0,p.dim,true)) }
+        else if !ready { v.text("missing","Unvollständig",font(mut v,13.0,p.dim,true)) }
+        else if !s.busy { button(mut v,p,"Hinzufügen",.Task("nxImport",row[1].clone(),""),true) }
+    }
+ }
+}
+
+priv fn vault_page(s: State,mut v: ui.View<Event>,p: Palette,g: Game) {
+ let row=s.save
+ let cloud=field(s.options,6)
+ let active=field(row,5)=="1"
+ let paused=field(s.options,7)=="1"
+ v.text("title","Spielstände",font(mut v,26.0,p.ink,true))
+ v.text_box("game","${g.title}   ·   ${profile_name(s,g)}",.Fill,.Fixed(30.0),font(mut v,16.0,p.dim,true))
+ if field(row,4).is_empty() {
+    if field(row,1)=="custom" {
+        v.text_box("manual","Wähle einen eigenen Save-Ordner wie Saves oder Spielstände. Die Zuordnung gilt nur für dieses Profil.",.Fill,.Fixed(42.0),font(mut v,15.0,p.dim,false))
+        button(mut v,p,"Ordner zuordnen …",.Job("vault-directory"),true)
+    } else if !s.busy { button(mut v,p,"Profil prüfen",.Job("vaultView"),false) }
+    return
+ }
+ v.col("summary",ui.Box { gap:14.0,pad:ui.Insets.all(20.0),style:fill(mut v,p.rail,16.0) }) { mut v =>
+    info(mut v,p,"Aktiver Stand",field(row,6))
+    info(mut v,p,"Profil","${row[1]}   ·   ${row[3]}")
+    if row[2].len()<60 { info(mut v,p,"Version",row[2]) }
+    if !s.busy {
+       v.row("actions",ui.Box { gap:8.0 }) { mut v =>
+          button(mut v,p,"Jetzt sichern",.Job("vault-backup"),true)
+          button(mut v,p,"Importieren …",.Job("vault-import"),false)
+          button(mut v,p,"Im Finder zeigen",.Job("vault-show"),false)
+       }
+    }
+ }
+ v.row("cloud",ui.Box { align:.Center,gap:10.0 }) { mut v =>
+    symbol(mut v,"icloud",20.0,p.accent)
+    v.text("state",if paused { "Abgleich pausiert" } else if active { "Abgleich aktiv" } else { "Nur auf diesem Mac" },font(mut v,15.0,p.ink,true))
+    v.space()
+    if !s.busy && !cloud.is_empty() {
+        if active && !paused { button(mut v,p,"Synchronisieren",.Job("vault-sync"),true) }
+        button(mut v,p,if active { "Deaktivieren" } else { "Aktivieren …" },.Task("vault-allow",g.id.clone(),if active { "" } else { "1" }),false)
+    } else if !s.busy { button(mut v,p,"Einrichten",.Nav(8),false) }
+ }
+ v.text("heading","Sicherungen",font(mut v,20.0,p.ink,true))
+ if s.snapshots.is_empty() { v.text("empty","Noch keine Versionen",font(mut v,14.0,p.dim,false)) }
+ for entry in s.snapshots {
+    v.row(entry[1],ui.Box { gap:10.0,pad:ui.Insets.all(14.0),align:.Center,style:fill(mut v,p.rail,13.0) }) { mut v =>
+        v.col("data",ui.Box { w:.Fill,gap:5.0 }) { mut v =>
+            v.text_box("date","${entry[2]}    ·    ${entry[3]}",.Fill,.Fixed(21.0),font(mut v,15.0,p.ink,true))
+            let device=if entry[4].len()>8 && entry[4].is_char_boundary(8) { entry[4][0..8].clone() } else { entry[4].clone() }
+            v.text_box("status","${entry[6]}    ·    Gerät $device",.Fill,.Fixed(32.0),font(mut v,13.0,p.dim,false))
+        }
+        if !s.busy {
+            button(mut v,p,"Exportieren",.Task("vault-export",g.id.clone(),entry[1].clone()),false)
+            button(mut v,p,"Wiederherstellen …",.Task("vault-restore",g.id.clone(),entry[1].clone()),false)
+        }
+    }
+ }
+}
+
+priv fn choices(mut v: ui.View<Event>,p: Palette,title: str,key: str,labels: Vec<str>,active: u64) {
+ v.row(key,ui.Box { align:.Center,gap:6.0 }) { mut v =>
+    v.text_box("label",title,.Fill,.Fixed(22.0),font(mut v,15.0,p.ink,false))
+    for i in 0..labels.len() {
+       button(mut v,p,labels[i],.Task("option",key.clone(),"$i"),active==i)
+    }
+ }
+}
+
+priv fn preferences(s: State,mut v: ui.View<Event>,p: Palette) {
+ v.text("general","Allgemein",font(mut v,20.0,p.ink,true))
+ v.col("general-options",ui.Box { gap:14.0,pad:ui.Insets.all(18.0),style:fill(mut v,p.rail,16.0) }) { mut v =>
+    choices(mut v,p,"Beim Öffnen","start",["Übersicht","Alle Spiele","Zuletzt gespielt"],std.num.parse_u64(field(s.options,2)) ?? 0)
+    choices(mut v,p,"Sortierung","sort",["Zuletzt hinzugefügt","Titel A–Z"],if field(s.options,5)=="1" { 1u64 } else { 0u64 })
+ }
+ v.text("visual","Erscheinungsbild",font(mut v,20.0,p.ink,true))
+ v.col("render",ui.Box { gap:14.0,pad:ui.Insets.all(18.0),style:fill(mut v,p.rail,16.0) }) { mut v =>
+    v.row("theme",ui.Box { align:.Center,gap:6.0 }) { mut v =>
+       let theme=field(s.options,1)
+       v.text_box("title","Farbschema",.Fill,.Fixed(21.0),font(mut v,15.0,p.ink,false))
+       button(mut v,p,"System",.Task("option","theme","system"),theme!="dark" && theme!="light")
+       button(mut v,p,"Hell",.Task("option","theme","light"),theme=="light")
+       button(mut v,p,"Dunkel",.Task("option","theme","dark"),theme=="dark")
+    }
+    choices(mut v,p,"Darstellung","view",["Original","2 : 3","16 : 9","Liste"],s.layout)
+    choices(mut v,p,"Covergröße","scale",["Klein","Mittel","Groß"],s.scale)
+ }
+ v.text("catalog","Bibliothek & Metadaten",font(mut v,20.0,p.ink,true))
+ v.row("meta",ui.Box { gap:10.0 }) { mut v =>
+    button(mut v,p,"Ordner scannen …",.Job("folder"),false)
+    button(mut v,p,"Metadaten laden",.Job("enrich"),false)
+    button(mut v,p,"SteamGridDB …",.Job("credentials"),false)
+ }
+ v.row("tools",ui.Box { gap:10.0 }) { mut v =>
+    button(mut v,p,"iCloud & Speicher",.Nav(8),false)
+    button(mut v,p,"Datenbank prüfen",.Job("integrity"),false)
+ }
+ v.text_box("version","Kairo 0.3.0    ·    Build 4    ·    Blood 0.0.25    ·    Metal    ·    SQLite",.Fill,.Fixed(28.0),font(mut v,13.0,p.dim,false))
+}
+
+priv fn storage_chart(s: State,mut v: ui.View<Event>,p: Palette,width: f32) {
+ let u=s.usage
+ let colors=[rgb(0x4079e6),rgb(0x996cce),rgb(0x28a985),rgb(0xe59746),rgb(0xdb668b),rgb(0x8293ae)]
+ let labels=["Spiele","Profile","Sicherungen","Pakete","Artwork","Cache"]
+ v.col("summary",ui.Box { pad:ui.Insets.all(20.0),gap:15.0,style:fill(mut v,p.rail,17.0) }) { mut v =>
+   v.row("total",ui.Box { align:.Center,gap:12.0 }) { mut v =>
+      symbol(mut v,"internaldrive",22.0,p.accent)
+      v.text("title","Auf diesem Mac",font(mut v,19.0,p.ink,true))
+      v.space()
+      v.text("size",field(u,13),font(mut v,19.0,p.ink,true))
+   }
+   if u.len()>17 {
+      v.row("bar",ui.Box { h:.Fixed(16.0),style:fill(mut v,p.surface,6.0) }) { mut v =>
+          for i in 0..6u64 {
+             let fraction=(std.num.parse_u64(field(u,2*i+2)) ?? 0).to_f32()/10000.0
+             if fraction>0.0 { v.rect(labels[i],ui.Box { w:.Fixed((width-41.0)*fraction),h:.Fixed(16.0),style:fill(mut v,colors[i],2.0) }) }
+          }
+      }
+      for r in 0..2u64 {
+         v.row_ix(r,ui.Box { gap:16.0 }) { mut v =>
+            for i in r*3..r*3+3 {
+               v.row(labels[i],ui.Box { w:.Fill,gap:6.0,align:.Center }) { mut v =>
+                  v.rect("key",ui.Box { w:.Fixed(9.0),h:.Fixed(9.0),style:fill(mut v,colors[i],5.0) })
+                  v.text("type",labels[i],font(mut v,13.0,p.dim,false))
+                  v.space()
+                  v.text("value",field(u,2*i+1),font(mut v,13.0,p.ink,true))
+               }
+            }
+         }
+      }
+      v.text_box("device","${field(u,15)}    ·    ${field(u,16)}    ·    ${field(u,17)} der Kairo-Ordner",.Fill,.Fixed(32.0),font(mut v,12.0,p.dim,false))
+   }
+ }
+ let plan=field(s.options,6)
+ let paused=field(s.options,7)=="1"
+ v.col("sync",ui.Box { gap:12.0,pad:ui.Insets.all(20.0),style:fill(mut v,p.rail,17.0) }) { mut v =>
+   v.row("heading",ui.Box { align:.Center,gap:10.0 }) { mut v =>
+      symbol(mut v,"icloud",24.0,p.accent)
+      v.text("title","Spielstände in iCloud Drive",font(mut v,19.0,p.ink,true))
+      v.space()
+      if !plan.is_empty() { v.text("managed",field(u,14),font(mut v,15.0,p.dim,true)) }
+   }
+   v.text_box("help",if plan.is_empty() { "Wähle einen eigenen Ordner. Danach aktivierst du den Abgleich einzeln unter Sicherungen. Apps, Tastenbelegungen und Shader bleiben lokal." } else { "Spielstände werden je Profil freigegeben. Der Ordnerwechsel setzt diese Auswahl zurück. Die Größe bezieht sich auf den Ordner Games." },.Fill,.Fixed(45.0),font(mut v,14.0,p.dim,false))
+   v.row("tools",ui.Box { gap:8.0 }) { mut v =>
+      button(mut v,p,if plan.is_empty() { "Ordner wählen …" } else { "Ordner wechseln …" },.Job("vaultFolder"),true)
+      if !plan.is_empty() {
+         button(mut v,p,if paused { "Fortsetzen" } else { "Pausieren" },.Task("pause","",if paused { "" } else { "1" }),false)
+      }
+      button(mut v,p,"Aktualisieren",.Job("inspectStorage"),false)
+   }
+ }
+ v.row("transport",ui.Box { align:.Center }) { mut v =>
+    v.text("title","ROMs & isolierte SORA-Profile",font(mut v,18.0,p.ink,true))
+    v.space()
+    button(mut v,p,if s.extra { "Schließen" } else { "Verwalten" },.Expand,false)
+ }
+}

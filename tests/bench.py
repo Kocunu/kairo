@@ -55,7 +55,7 @@ def search(folder):
     shutil.copytree(ROOT/'native', folder/'native')
     src = folder/'src'
     src.mkdir()
-    for name in ('model.blood','views.blood','ui.blood'):
+    for name in ('model.blood','management.blood','views.blood','ui.blood'):
         shutil.copy(ROOT/'src'/name, src)
     with (src/'ui.blood').open('a') as f:
         f.write((ROOT/'tests/search.blood').read_text())
