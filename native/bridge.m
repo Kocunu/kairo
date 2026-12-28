@@ -97,7 +97,7 @@ static void submit(NSString *kind,NSString *game,NSString *value) {
     working=YES;
     lastProgress=nil;
     progressPath=PATH(root(), [@".progress-" stringByAppendingString:NSUUID.UUID.UUIDString]);
-    pending=[kind isEqual:@"play"] ? @"busy\tSpiel wird geprüft und ausgeführt …" : @"busy\tBibliothek wird aktualisiert …";
+    pending=([kind isEqual:@"play"] || [kind isEqual:@"playFresh"]) ? @"busy\tSpiel wird geprüft und ausgeführt …" : @"busy\tBibliothek wird aktualisiert …";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         @autoreleasepool {
             NSTask *task=[NSTask new];

@@ -201,7 +201,7 @@ priv fn existing_session(g: Record,cloud: str,backup: bool,fresh: bool) -> str n
     if !before.is_empty() { return before }
     if backup {
         store(review,"")?
-        return "SORA geprüft · Vorhandene Daten lokal gesichert"
+        return "Prüfung abgeschlossen · Alle gefundenen Daten lokal gesichert"
     }
     store(review,"1")?
     let _ = host("unlock")

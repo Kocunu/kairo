@@ -164,6 +164,9 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
    return outcome
  },
  "publishGame" | "download" | "pin" | "unpin" | "evict" => {
+    if kind=="evict" && g.tid.len()==16 && !setting("native-review-${g.tid}")?.is_empty() {
+        return "SORA-Sitzung prüfen und sichern"
+    }
     let base = "$root/Sessions/$id"
     if host("lock\t$base")!="1" { return "Spiel läuft oder ist gesperrt" }
     return host("storage\t$kind\t$cloud\t$id\t${g.path}\t${cache_path(g)}\t${g.title}")
@@ -177,6 +180,9 @@ priv fn command(root: str,kind: str,id: str,value: str,exe: str,cloud: str) -> s
  "newProfile" | "chooseProfile" => return profile_action(kind,g,value)?,
  "play" => {
     let profile = profile_choice(g)?
+    if g.tid.len()==16 && !selected.is_empty() && selected!="isolated" && profile.is_empty() {
+        return "Emulatorprofil fehlt · Profil neu auswählen"
+    }
     if !profile.is_empty() || g.tid.len()!=16 { return external_session(root,g,profile)? }
     return session(root,kind,g,value,exe,cloud)?
  },

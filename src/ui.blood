@@ -463,9 +463,7 @@ pub fn run() -> u8 needs { ui.WindowHost, Mac } {
                 } else if s.job=="addMenu" {
                     s.job=host("menu\timport=Spiel hinzufügen …|folder=Ordner scannen …|standalone=Mac-App hinzufügen …")
                 }
-                if s.panel=="profile" || s.panel=="original" || s.panel=="packs" { s.job="probe" }
-                if s.panel=="artwork" && (s.job.starts_with("pick") || s.job.starts_with("manual") || s.job=="cover") { s.panel="" }
-                if s.job=="batch" { s.multi=false; s.marked=[] }
+                prepare_dispatch(mut s)
                 if s.job=="open" { s.selected=id.clone(); s.panel=""; s.history=false }
                 else if !s.job.is_empty() { action(s.job,id,s.value) }
                 s.target=""
@@ -579,4 +577,27 @@ test "arbitrary page index clamps to available result set" {
         select_rows(mut state)
         state.page * PAGE < state.rows.len()
     }
+}
+
+
+priv fn prepare_dispatch(mut s: State) {
+    if s.panel=="artwork" && (s.job.starts_with("pick") || s.job.starts_with("manual") || s.job=="cover") { s.panel="" }
+    if s.job=="batch" { s.multi=false; s.marked=[] }
+}
+
+test "profile panel dispatch preserves explicit actions after inspection" {
+    let s=State { panel:"original", selected:"fixture" }
+    for job in ["backup","playFresh","revealSora"] {
+        s.job=job.clone()
+        prepare_dispatch(mut s)
+        assert s.job==job
+    }
+    s.panel="profile"
+    s.job="chooseProfile"
+    prepare_dispatch(mut s)
+    assert s.job=="chooseProfile"
+    s.panel="packs"
+    s.job="importPack"
+    prepare_dispatch(mut s)
+    assert s.job=="importPack"
 }

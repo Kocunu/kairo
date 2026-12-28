@@ -282,7 +282,7 @@ NSString *KSaveCompared(NSString *directory, NSString *headArchive) {
         [headArchive.pathComponents containsObject:@".."] ||
         [headArchive.pathComponents containsObject:@"."] || !component(headArchive.lastPathComponent))
         return @"Unsicherer Sicherungspfad";
-    NSString *stage=sibling(headArchive);
+    NSString *stage=sibling(directory);
     if (mkdir(stage.fileSystemRepresentation,0700)) return @"Prüfordner gesperrt";
     NSString *previous=[stage stringByAppendingPathComponent:@"previous"];
     NSString *issue=KUnpack(headArchive,previous);

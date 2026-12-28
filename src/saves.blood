@@ -200,7 +200,7 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
     }
     return "Version nicht gefunden"
  }
- if kind=="play" || kind=="backup" {
+ if kind!="history" && !(kind=="restore" && !setting(review)?.is_empty()) {
    let head=setting("head-$game")?
    for prior in all {
      if prior.id==head {
@@ -213,8 +213,6 @@ priv fn reconcile(root: str,g: Record,exe: str,cloud: str,kind: str,value: str) 
        }
      }
    }
- }
- if kind!="history" && !(kind=="restore" && !setting(review)?.is_empty()) {
    let err = snapshot(dir,data,game,exe,all,false)?
    if !err.is_empty() { return err }
    all = []
